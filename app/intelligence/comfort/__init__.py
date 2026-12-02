@@ -1,6 +1,7 @@
-"""Weather Comfort & Microclimate Intelligence.
+"""Calculs de confort météo et de microclimat.
 
-Socle de calcul pur (sans base de données, sans réseau, sans nouvelle
-dépendance) : seuils, température apparente, anomalies et détection du
-refroidissement nocturne. Voir docs/comfort-module.md.
+Ce paquet rassemble des fonctions de calcul pur : elles transforment des
+mesures météo en indicateurs sans accéder à la base de données ni au réseau.
+Les seuils sont centralisés, et chaque indicateur est documenté dans son
+propre module. Le guide d'ensemble se trouve dans ``docs/comfort-module.md``.
 """

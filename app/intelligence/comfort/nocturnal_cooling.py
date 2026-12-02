@@ -1,4 +1,4 @@
-"""Refroidissement nocturne.
+"""Agrège les observations de nuit et détecte un refroidissement progressif.
 
 Deux étapes, volontairement séparées pour rester testables :
 
@@ -29,6 +29,7 @@ _ALLOWED_AGG = ("min", "mean", "max")
 
 
 def _to_hour(t: time) -> float:
+    """Convertit une heure en nombre décimal d'heures depuis minuit."""
     return t.hour + t.minute / 60.0
 
 
@@ -55,6 +56,7 @@ def nightly_aggregate(
     if column not in df.columns:
         raise KeyError(column)
 
+    # Préparer l'heure locale et l'heure de lever associée à chaque observation.
     idx = df.index
     hours = np.asarray(idx.hour + idx.minute / 60.0, dtype=float)
     default = thresholds.default_sunrise_hour
@@ -69,11 +71,13 @@ def nightly_aggregate(
     else:
         sunrise_h = np.full(len(idx), default, dtype=float)
 
+    # La borne de début est incluse et celle du lever est exclue.
     mask = (hours >= thresholds.night_start_hour) & (hours < sunrise_h)
     night = df.loc[mask, column].dropna()
     if night.empty:
         return pd.Series(dtype=float, name=column)
 
+    # Regrouper par date locale, puis invalider les nuits trop peu observées.
     grouped = night.groupby(night.index.normalize())
     result = grouped.agg(agg)
     result = result.where(grouped.count() >= thresholds.min_obs_per_night)
@@ -83,6 +87,8 @@ def nightly_aggregate(
 
 @dataclass(frozen=True)
 class NocturnalCoolingResult:
+    """Résultat immuable de l'analyse des minimales nocturnes."""
+
     detected: bool
     cooling_nights: int  # nuits consécutives (en fin de série) plus froides que la précédente
     total_drop_c: float  # baisse cumulée de la minimale sur cette suite
@@ -111,6 +117,7 @@ def detect_nocturnal_cooling(
     valeur est NaN ou qu'une nuit n'est pas strictement plus froide que la
     précédente.
     """
+    # Une normale n'est exploitable que si sa moyenne et sa dispersion sont toutes deux fournies.
     if (latest_normal_mean is None) != (latest_normal_std is None):
         raise ValueError(
             "latest_normal_mean et latest_normal_std vont ensemble (les deux ou aucun)"
@@ -124,6 +131,7 @@ def detect_nocturnal_cooling(
     if len(s) == 0:
         return NocturnalCoolingResult(False, 0, 0.0, 0.0, None, None, None, None)
 
+    # Parcourir la série à rebours pour isoler la séquence de baisse la plus récente.
     values = s.to_numpy(dtype=float)
     idx = s.index
     last = len(s) - 1
@@ -134,6 +142,7 @@ def detect_nocturnal_cooling(
     one_day = pd.Timedelta(days=1)
     while i >= 1:
         cur, prev = values[i], values[i - 1]
+        # Une donnée manquante, un trou de date ou une hausse arrête la séquence.
         if np.isnan(cur) or np.isnan(prev):
             break
         if (idx[i] - idx[i - 1]) != one_day:
@@ -144,12 +153,14 @@ def detect_nocturnal_cooling(
         i -= 1
 
     # Après la boucle, i est l'indice de la première nuit de la suite.
+    # La différence entre la première et la dernière nuit donne la baisse cumulée.
     total_drop = float(values[i] - values[last]) if run else 0.0
     mean_drop = total_drop / run if run else 0.0
     detected = run >= thresholds.min_cooling_nights and total_drop >= thresholds.min_total_drop_c
 
     wind_rising: Optional[bool] = None
     if run > 0 and nightly_wind is not None:
+        # Comparer le vent au début et à la fin de la séquence de refroidissement.
         w = nightly_wind.reindex([idx[i], idx[last]])
         w_start, w_end = w.iloc[0], w.iloc[1]
         if not (pd.isna(w_start) or pd.isna(w_end)):
@@ -160,6 +171,7 @@ def detect_nocturnal_cooling(
     anomaly_z: Optional[float] = None
     anomaly_label: Optional[str] = None
     if latest_normal_mean is not None and latest_min is not None:
+        # Classer la dernière minimale uniquement si elle et la normale sont disponibles.
         anomaly_z = float(z_score(latest_min, latest_normal_mean, latest_normal_std))
         anomaly_label = classify_anomaly(anomaly_z, thresholds)
 

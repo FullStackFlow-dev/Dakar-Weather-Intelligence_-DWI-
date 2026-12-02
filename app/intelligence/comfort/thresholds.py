@@ -12,6 +12,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ComfortThresholds:
+    """Regroupe les seuils configurables utilisés par les calculs Comfort.
+
+    L'instance est immuable afin que les fonctions partagent une configuration
+    stable; les valeurs par défaut restent provisoires et doivent être calibrées.
+    """
+
     # Fenêtre nocturne : de night_start_hour (inclus) au lever du soleil (exclu).
     night_start_hour: int = 0
     # Heure de lever du soleil utilisée quand aucun lever réel n'est fourni.
@@ -29,12 +35,15 @@ class ComfortThresholds:
     anomaly_z_strong: float = 2.5
 
     def __post_init__(self) -> None:
+        """Valide les bornes et relations nécessaires entre les seuils."""
+        # Vérifier les heures avant que les fonctions d'agrégation ne les utilisent.
         if not 0 <= self.night_start_hour <= 23:
             raise ValueError("night_start_hour doit être compris entre 0 et 23")
         if not 0 <= self.default_sunrise_hour <= 12:
             raise ValueError("default_sunrise_hour doit être compris entre 0 et 12")
         if self.default_sunrise_hour <= self.night_start_hour:
             raise ValueError("Le lever du soleil doit suivre le début de la nuit")
+        # Les seuils de détection doivent être positifs et cohérents entre eux.
         if self.min_obs_per_night < 1:
             raise ValueError("min_obs_per_night doit être >= 1")
         if self.min_cooling_nights < 1:
@@ -47,4 +56,5 @@ class ComfortThresholds:
             raise ValueError("Il faut 0 < anomaly_z_notable < anomaly_z_strong")
 
 
+# Configuration partagée par défaut; les fonctions acceptent une instance dédiée.
 DEFAULT_THRESHOLDS = ComfortThresholds()
