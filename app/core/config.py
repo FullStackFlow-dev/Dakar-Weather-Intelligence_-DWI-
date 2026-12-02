@@ -24,7 +24,7 @@ class Settings(BaseSettings):
         from sqlalchemy import URL
 
         return URL.create(
-            drivername="postgresql+psycopg",
+            drivername="postgresql+pg8000",
             username=self.DB_USER,
             password=self.DB_PASSWORD,
             host=self.DB_HOST,
