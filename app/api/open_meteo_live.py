@@ -26,7 +26,7 @@ class UpstreamUnavailableError(Exception):
 
 
 class WeatherSource(Protocol):
-    async def fetch(self) -> dict[str, Any]: ...
+    async def fetch(self, *, force: bool = False) -> dict[str, Any]: ...
 
 
 class OpenMeteoLiveSource:
@@ -41,7 +41,7 @@ class OpenMeteoLiveSource:
         self._params = {
             "latitude": latitude,
             "longitude": longitude,
-            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code",
+            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code,precipitation",
             "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
             "past_days": 7,
@@ -54,9 +54,9 @@ class OpenMeteoLiveSource:
         self._transport = transport
         self._cache: Optional[tuple[float, dict[str, Any]]] = None
 
-    async def fetch(self) -> dict[str, Any]:
+    async def fetch(self, *, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
-        if self._cache and now - self._cache[0] < self._ttl:
+        if not force and self._cache and now - self._cache[0] < self._ttl:
             return self._cache[1]
         try:
             async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:

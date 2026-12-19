@@ -1,119 +1,52 @@
-interface Point {
-  label: string;
-  value: number;
+"use client";
+
+import { useState } from "react";
+
+interface Point { label: string; value: number }
+interface ChartProps {
+  points: Point[]; unit: string; ariaLabel: string; color?: string;
+  min?: number; max: number; labelEvery?: number;
 }
 
-const W = 320;
-const H = 150;
-const PAD = { l: 38, r: 12, t: 14, b: 26 };
-const innerW = W - PAD.l - PAD.r;
-const innerH = H - PAD.t - PAD.b;
-
-/** Graduations régulières de min à max (count graduations, count >= 2). */
-function niceTicks(min: number, max: number, count = 5): number[] {
-  const step = (max - min) / (count - 1);
-  return Array.from({ length: count }, (_, i) => Math.round((min + step * i) * 100) / 100);
-}
-
-export function LineChart({
-  points,
-  min,
-  max,
-  unit,
-  color = "#ff9f2e",
-  labelEvery = 1,
-  ariaLabel,
-}: {
-  points: Point[];
-  min: number;
-  max: number;
-  unit: string;
-  color?: string;
-  labelEvery?: number;
-  ariaLabel: string;
-}) {
-  const x = (i: number) => PAD.l + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
-  const y = (v: number) => PAD.t + innerH - ((v - min) / (max - min)) * innerH;
-  const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
-  const area = `${path} L${x(points.length - 1).toFixed(1)},${(PAD.t + innerH).toFixed(1)} L${x(0).toFixed(1)},${(PAD.t + innerH).toFixed(1)} Z`;
-  const gid = `g-${color.replace("#", "")}-${points.length}`;
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={ariaLabel}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.32" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {niceTicks(min, max).map((t) => (
-        <g key={t}>
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} className="chart-grid" />
-          <text x={PAD.l - 6} y={y(t) + 3} textAnchor="end" className="chart-tick">
-            {t} {unit}
-          </text>
-        </g>
-      ))}
-      <path d={area} fill={`url(#${gid})`} />
-      <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      {points.map((p, i) => (
-        <g key={p.label + i}>
-          <circle cx={x(i)} cy={y(p.value)} r="3" fill={color}>
-            <title>{`${p.label} : ${p.value} ${unit}`}</title>
-          </circle>
-          {i % labelEvery === 0 && (
-            <text x={x(i)} y={H - 8} textAnchor="middle" className="chart-tick">
-              {p.label}
-            </text>
-          )}
-        </g>
-      ))}
+function InteractiveChart({ points, min = 0, max, unit, color, labelEvery = 1, ariaLabel, bars }: ChartProps & { bars: boolean }) {
+  const [active, setActive] = useState<number | null>(null);
+  const width = 320, height = 150, left = 38, right = 12, top = 14, bottom = 26;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const low = bars ? 0 : Math.min(min, ...points.map((p) => p.value));
+  const high = Math.max(low + 1, max, ...points.map((p) => p.value));
+  const x = (i: number) => bars ? left + (i + .5) * plotW / Math.max(1, points.length)
+    : left + (points.length <= 1 ? plotW / 2 : i * plotW / (points.length - 1));
+  const y = (v: number) => top + plotH - (v - low) * plotH / (high - low);
+  const path = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join(" ");
+  const selected = active === null ? null : points[active];
+  return <div className="interactive-chart">
+    <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="group" aria-label={ariaLabel}>
+      {Array.from({ length: 5 }, (_, i) => low + i * (high - low) / 4).map((v, i) => <g key={i}>
+        <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className="chart-grid" />
+        <text x={left - 5} y={y(v) + 3} textAnchor="end" className="chart-tick">{Number(v.toFixed(1))}</text>
+      </g>)}
+      {!bars && <path d={path} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />}
+      {points.map((p, i) => <g key={p.label + i} tabIndex={0} role="button"
+        aria-label={`${p.label} : ${p.value} ${unit}`} onFocus={() => setActive(i)}
+        onMouseEnter={() => setActive(i)} onClick={() => setActive(i)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(i); } }}>
+        {bars ? <rect x={x(i) - plotW / Math.max(1, points.length) * .3} y={y(p.value)}
+          width={plotW / Math.max(1, points.length) * .6} height={top + plotH - y(p.value)}
+          rx="2" fill={color} opacity={active === null || active === i ? 1 : .55} />
+          : <><circle cx={x(i)} cy={y(p.value)} r="9" fill="transparent" />
+            <circle cx={x(i)} cy={y(p.value)} r={active === i ? 5 : 3} fill={color} /></>}
+        {i % labelEvery === 0 && <text x={x(i)} y={height - 8} textAnchor="middle" className="chart-tick">{p.label}</text>}
+      </g>)}
     </svg>
-  );
+    <p className="chart-detail" aria-live="polite">{selected ? `${selected.label} · ${selected.value} ${unit}` : "Sélectionnez un point pour voir sa valeur."}</p>
+  </div>;
 }
 
-export function BarChart({
-  points,
-  max,
-  unit,
-  color = "#2f9bff",
-  ariaLabel,
-}: {
-  points: Point[];
-  max: number;
-  unit: string;
-  color?: string;
-  ariaLabel: string;
-}) {
-  const band = innerW / points.length;
-  const barW = band * 0.5;
-  const y = (v: number) => PAD.t + innerH - (v / max) * innerH;
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label={ariaLabel}>
-      {niceTicks(0, max, Math.max(2, Math.round(max / 5) + 1)).map((t) => (
-        <g key={t}>
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} className="chart-grid" />
-          <text x={PAD.l - 6} y={y(t) + 3} textAnchor="end" className="chart-tick">
-            {t}
-          </text>
-        </g>
-      ))}
-      {points.map((p, i) => {
-        const bx = PAD.l + band * i + (band - barW) / 2;
-        return (
-          <g key={p.label}>
-            <rect x={bx} y={y(p.value)} width={barW} height={PAD.t + innerH - y(p.value)} rx="2" fill={color}>
-              <title>{`${p.label} : ${p.value} ${unit}`}</title>
-            </rect>
-            <text x={bx + barW / 2} y={H - 8} textAnchor="middle" className="chart-tick">
-              {p.label}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
+export function LineChart(props: ChartProps) {
+  return <InteractiveChart {...props} color={props.color ?? "#ff9f2e"} bars={false} />;
+}
+export function BarChart(props: ChartProps) {
+  return <InteractiveChart {...props} color={props.color ?? "#2f9bff"} bars />;
 }
 
 export function Donut({ value, total, ariaLabel }: { value: number; total: number; ariaLabel: string }) {

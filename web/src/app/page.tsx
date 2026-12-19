@@ -1,3 +1,4 @@
+import { DataUnavailable } from "@/components/DataUnavailable";
 import Link from "next/link";
 import { StatusBadge } from "@/components/Badges";
 import { BarChart, Donut, LineChart } from "@/components/Charts";
@@ -10,6 +11,7 @@ const RAIN_DAY_MM = 5;
 
 export default async function DashboardPage() {
   const d = await getDashboard();
+  if (!d) return <DataUnavailable />;
   const { current, forecast, alerts } = d;
   const mainAlert = alerts[0];
   const rainyDays = forecast.filter((f) => f.rainMm >= RAIN_DAY_MM).length;

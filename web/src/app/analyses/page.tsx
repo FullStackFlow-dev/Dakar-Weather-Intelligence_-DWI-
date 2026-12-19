@@ -1,3 +1,4 @@
+import { DataUnavailable } from "@/components/DataUnavailable";
 import { StatusBadge } from "@/components/Badges";
 import { PageHeader } from "@/components/PageHeader";
 import { getDashboard } from "@/lib/api";
@@ -6,6 +7,7 @@ export const metadata = { title: "Analyses – DWI" };
 
 export default async function AnalysesPage() {
   const d = await getDashboard();
+  if (!d) return <DataUnavailable />;
   const i = d.comfortInsight;
   return (
     <>
@@ -39,7 +41,7 @@ export default async function AnalysesPage() {
       </section>
       <p className="notice">
         Les seuils de détection sont provisoires et à calibrer sur des observations locales : ce ne sont pas des seuils
-        officiels de santé ou de sécurité. Ce texte est un exemple de démonstration, pas une analyse de données réelles.
+        officiels de santé ou de sécurité. Les valeurs sont calculées à partir des données disponibles.
       </p>
     </>
   );

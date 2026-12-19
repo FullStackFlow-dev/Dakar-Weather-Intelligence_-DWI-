@@ -1,3 +1,4 @@
+import { DataUnavailable } from "@/components/DataUnavailable";
 import { LineChart } from "@/components/Charts";
 import { PageHeader } from "@/components/PageHeader";
 import { WeatherIcon } from "@/components/WeatherIcon";
@@ -7,6 +8,7 @@ export const metadata = { title: "Météo actuelle – DWI" };
 
 export default async function MeteoPage() {
   const d = await getDashboard();
+  if (!d) return <DataUnavailable />;
   const c = d.current;
   const everyThree = d.hourly.map((h) => ({ label: h.hour, value: h.temperatureC }));
   const wind = d.hourly.map((h) => ({ label: h.hour, value: h.windKmh }));

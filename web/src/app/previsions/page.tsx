@@ -1,3 +1,4 @@
+import { DataUnavailable } from "@/components/DataUnavailable";
 import { LineChart } from "@/components/Charts";
 import { PageHeader } from "@/components/PageHeader";
 import { WeatherIcon } from "@/components/WeatherIcon";
@@ -8,6 +9,7 @@ export const metadata = { title: "Prévisions – DWI" };
 
 export default async function PrevisionsPage() {
   const d = await getDashboard();
+  if (!d) return <DataUnavailable />;
   return (
     <>
       <PageHeader title="Prévisions" subtitle="24 heures et 7 jours" isDemo={d.isDemo} />

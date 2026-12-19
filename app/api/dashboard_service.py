@@ -39,8 +39,8 @@ FORECAST_DAYS = 7
 _DAY_LABELS = ("Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim.")
 
 PIPELINE = (
-    PipelineStage(name="Ingestion", subtitle="API météo", status="planned"),
-    PipelineStage(name="Bronze", subtitle="Données brutes", status="planned"),
+    PipelineStage(name="Ingestion", subtitle="API météo", status="implemented"),
+    PipelineStage(name="Bronze", subtitle="Instantanés PostgreSQL", status="implemented"),
     PipelineStage(name="Silver", subtitle="Données nettoyées et normalisées", status="planned"),
     PipelineStage(name="Gold", subtitle="Indicateurs & agrégats métiers", status="planned"),
     PipelineStage(name="BI & Insights", subtitle="Tableaux de bord, alertes, rapports", status="planned"),
