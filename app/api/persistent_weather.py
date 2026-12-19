@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from app.api.dashboard_service import UpstreamDataError, build_dashboard
 from app.api.open_meteo_live import OpenMeteoLiveSource, UpstreamUnavailableError
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database.snapshot_repository import DatabaseUnavailableError, Snapshot, get_repository
@@ -43,6 +44,10 @@ class PersistentWeatherSource:
                 raw = await self.sources[key].fetch(force=force)
                 build_dashboard(raw)
             except (UpstreamUnavailableError, UpstreamDataError) as exc:
+                cause = exc.__cause__
+                status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
+                logger.warning("Collecte %s en échec, type=%s cause=%s http=%s", key,
+                               type(exc).__name__, type(cause).__name__ if cause else None, status)
                 if self.repository_factory is get_repository:
                     from app.database.connection import engine
                     from app.etl.weather_pipeline import record_collection_failure
