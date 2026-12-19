@@ -2,9 +2,9 @@ services:
   - type: web
     name: dwi-api
     runtime: python
+    plan: free
     buildCommand: pip install -r requirements.txt
-    preDeployCommand: python -m app.deployment.render_entry migrate
-    startCommand: python -m app.deployment.render_entry api
+    startCommand: python -m app.deployment.render_entry migrate && python -m app.deployment.render_entry api
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
@@ -13,27 +13,15 @@ services:
         value: "true"
       - key: DWI_INGEST_ENABLED
         value: "false"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: dwi-postgres
-          property: connectionString
-  - type: cron
-    name: dwi-weather-collector
-    runtime: python
-    schedule: "*/10 * * * *"
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m app.deployment.render_entry collect
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.13.7"
-      - key: DWI_INGEST_ENABLED
-        value: "false"
+      - key: DWI_EMBEDDED_COLLECTOR
+        value: "true"
       - key: DATABASE_URL
         fromDatabase:
           name: dwi-postgres
           property: connectionString
 databases:
   - name: dwi-postgres
+    plan: free
     databaseName: dakar_weather
     postgresMajorVersion: "17"
     ipAllowList: []
