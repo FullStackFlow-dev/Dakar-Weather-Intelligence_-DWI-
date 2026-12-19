@@ -1,13 +1,4 @@
-"""Source Open-Meteo en direct, TEMPORAIRE.
-
-Elle sert le tableau de bord tant que l'ingestion/ETL ne stocke pas encore les
-données dans PostgreSQL. Elle respecte le protocole WeatherSource : l'étape
-suivante remplacera cette classe par une lecture en base, sans toucher au service
-ni à la route.
-
-Usage non commercial uniquement (conditions gratuites d'Open-Meteo). Un cache de
-10 minutes évite de multiplier les appels.
-"""
+"""Source Open-Meteo avec délais et cache en mémoire."""
 
 from __future__ import annotations
 
@@ -42,7 +33,7 @@ class OpenMeteoLiveSource:
             "latitude": latitude,
             "longitude": longitude,
             "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code,precipitation",
-            "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m",
+            "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,precipitation",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
             "past_days": 7,
             "forecast_days": 7,

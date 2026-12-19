@@ -41,7 +41,7 @@ def main() -> None:
                 raise RuntimeError("Database container unavailable")
             env = os.environ.copy()
             env.update(DB_HOST="127.0.0.1", DB_PORT="5433", DB_NAME="dakar_weather",
-                       DB_USER="database_engineer", DB_PASSWORD=password, DWI_INGEST_ENABLED="true")
+                       DB_USER="database_engineer", DB_PASSWORD=password, DWI_INGEST_ENABLED="true", APP_DEBUG="false")
             logging.info("Starting FastAPI collector.")
             subprocess.run([PYTHON, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
                            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

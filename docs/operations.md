@@ -39,6 +39,8 @@ sont des estimations de modèle aux coordonnées indiquées. Les valeurs absente
 restent vides. Le bouton d’actualisation relance la collecte, avec un intervalle
 minimal de 30 secondes par zone.
 
+Le pipeline Bronze, Silver et Gold et le retraitement sont décrits dans docs/etl.md. Appliquer la migration Alembic avant de relancer le collecteur.
+
 La carte permet de choisir une variable et une zone, de déplacer et zoomer le
 fond OpenStreetMap. La page Données permet de filtrer les collectes et
 d’exporter les résultats en CSV. Les graphiques affichent la valeur du point

@@ -1,32 +1,20 @@
 """Collecte météo et lecture des instantanés persistés."""
 import asyncio
-from dataclasses import dataclass
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from app.api.dashboard_service import UpstreamDataError, build_dashboard
 from app.api.open_meteo_live import OpenMeteoLiveSource, UpstreamUnavailableError
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.database.snapshot_repository import DatabaseUnavailableError, Snapshot, get_repository
 
-
-@dataclass(frozen=True)
-class Location:
-    key: str
-    name: str
-    latitude: float
-    longitude: float
+logger = logging.getLogger(__name__)
 
 
-LOCATIONS = (
-    Location("dakar", "Dakar", 14.6937, -17.4441),
-    Location("plateau", "Plateau", 14.671, -17.438),
-    Location("almadies", "Almadies", 14.744, -17.524),
-    Location("yoff", "Yoff", 14.733, -17.483),
-    Location("guediawaye", "Guédiawaye", 14.769, -17.412),
-    Location("pikine", "Pikine", 14.755, -17.391),
-    Location("rufisque", "Rufisque", 14.717, -17.267),
-)
-LOCATION_BY_KEY = {location.key: location for location in LOCATIONS}
+from app.ingestion.locations import LOCATIONS, LOCATION_BY_KEY
+
 CACHE_DURATION = timedelta(minutes=10)
 MIN_REFRESH_INTERVAL = timedelta(seconds=30)
 
@@ -50,11 +38,29 @@ class PersistentWeatherSource:
                 limit = MIN_REFRESH_INTERVAL if force else CACHE_DURATION
                 if timedelta(0) <= age < limit:
                     return previous
-            raw = await self.sources[key].fetch(force=force)
-            build_dashboard(raw)
-            return await asyncio.to_thread(
+            try:
+                raw = await self.sources[key].fetch(force=force)
+                build_dashboard(raw)
+            except (UpstreamUnavailableError, UpstreamDataError) as exc:
+                if self.repository_factory is get_repository:
+                    from app.database.connection import engine
+                    from app.etl.weather_pipeline import record_collection_failure
+                    try:
+                        await asyncio.to_thread(record_collection_failure, engine, key, exc)
+                    except SQLAlchemyError:
+                        logger.warning("Impossible de tracer l’échec de collecte.")
+                raise
+            saved = await asyncio.to_thread(
                 repository.save, key, location.latitude, location.longitude, raw
             )
+            if saved.id is not None:
+                from app.database.connection import engine
+                from app.etl.weather_pipeline import process_snapshot
+                try:
+                    await asyncio.to_thread(process_snapshot, engine, saved.id)
+                except SQLAlchemyError as exc:
+                    raise DatabaseUnavailableError("Traçabilité ETL indisponible") from exc
+            return saved
 
     async def refresh_all(self, force: bool = False) -> list[Snapshot]:
         semaphore = asyncio.Semaphore(3)

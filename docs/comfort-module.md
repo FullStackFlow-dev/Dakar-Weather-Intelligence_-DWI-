@@ -4,9 +4,7 @@ Module de DWI qui transforme les variations météo en **analyses de confort
 contextualisées** pour Dakar et sa banlieue (et pas seulement des prévisions
 de température).
 
-> Statut : **socle de calcul seulement** (voir S5). Le stockage, l'ingestion,
-> l'API et Power BI ne sont pas implémentés. Tous les seuils sont provisoires
-> et à calibrer localement ; ils ne sont pas des seuils officiels de santé.
+> Statut : calculs purs implémentés et premiers indicateurs intégrés au tableau de bord. La climatologie et le modèle analytique complet restent à construire. Les seuils sont provisoires et ne constituent pas des seuils officiels de santé.
 
 ## 1. Indicateurs
 
@@ -31,7 +29,7 @@ Steadman/BoM, valable en climat tropical.
 3. **Ressenti des habitants** : « plus frais / normal / plus chaud », par zone
    grossière et moment de la journée, sans donnée personnelle.
 
-## 3. Modèle de données prévu (non implémenté)
+## 3. Modèle de données cible pour le confort
 
 `weather_observation`, `forecast_snapshot` (`collected_at` ≠ `valid_at`),
 `comfort_climatology` (moyenne et écart-type par lieu, jour de l'année, heure),

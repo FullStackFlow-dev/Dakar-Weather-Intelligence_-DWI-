@@ -29,6 +29,7 @@ class Snapshot:
     location_key: str
     collected_at: datetime
     payload: dict[str, Any]
+    id: int | None = None
 
 
 class SnapshotRepository:
@@ -50,13 +51,13 @@ class SnapshotRepository:
         collected_at = datetime.now(timezone.utc)
         try:
             with self.engine.begin() as connection:
-                connection.execute(insert(snapshots).values(
+                result = connection.execute(insert(snapshots).values(
                     location_key=location, latitude=latitude, longitude=longitude,
                     collected_at=collected_at, payload=payload,
                 ))
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("Écriture PostgreSQL impossible") from exc
-        return Snapshot(location, collected_at, payload)
+        return Snapshot(location, collected_at, payload, result.inserted_primary_key[0])
 
     def history(self, location: str, limit: int) -> list[Snapshot]:
         query = select(snapshots.c.location_key, snapshots.c.collected_at, snapshots.c.payload).where(

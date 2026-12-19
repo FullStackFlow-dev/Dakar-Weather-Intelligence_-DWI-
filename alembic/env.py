@@ -3,7 +3,9 @@ from alembic import context
 from sqlalchemy.schema import CreateSchema
 
 from app.database.connection import engine
-from app.database.snapshot_repository import metadata
+from app.database.models.weather import WeatherBase
+
+metadata = WeatherBase.metadata
 
 if context.is_offline_mode():
     raise RuntimeError("La migration DWI nécessite une connexion PostgreSQL.")
