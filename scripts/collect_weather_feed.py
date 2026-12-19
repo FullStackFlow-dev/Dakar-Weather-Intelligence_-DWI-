@@ -1,6 +1,7 @@
 """Publier un instantané Open-Meteo public pour le déploiement de démonstration."""
 import asyncio
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,7 +19,7 @@ async def main() -> None:
         "collectedAt": datetime.now(timezone.utc).isoformat(),
         "locations": {loc.key: row for loc, row in zip(LOCATIONS, rows)},
     }
-    directory = Path("public-weather")
+    directory = Path(os.getenv("DWI_FEED_DIR", "public-weather"))
     directory.mkdir(exist_ok=True)
     (directory / "weather.json").write_text(json.dumps(feed, ensure_ascii=False), encoding="utf-8")
     print(f"Flux météo prêt pour {len(rows)} zones.")
