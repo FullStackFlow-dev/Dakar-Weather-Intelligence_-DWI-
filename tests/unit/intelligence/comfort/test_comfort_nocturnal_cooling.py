@@ -196,3 +196,11 @@ def test_end_to_end_from_hourly_data():
     assert res.cooling_nights == 4
     assert res.total_drop_c == pytest.approx(2.8)
     assert res.wind_rising is True  # 3.0 -> 3.8 m/s : x1,27 >= seuil x1,2
+
+
+def test_empty_aggregate_keeps_a_datetime_index_and_can_be_detected():
+    df = _hourly_frame(days=1)
+    df = df[df.index.hour >= 7]  # aucune heure de nuit
+    mins = nightly_aggregate(df, "temperature_c", "min")
+    assert mins.empty and isinstance(mins.index, pd.DatetimeIndex)
+    assert detect_nocturnal_cooling(mins).detected is False

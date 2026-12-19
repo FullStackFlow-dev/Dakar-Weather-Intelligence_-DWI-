@@ -75,7 +75,7 @@ def nightly_aggregate(
     mask = (hours >= thresholds.night_start_hour) & (hours < sunrise_h)
     night = df.loc[mask, column].dropna()
     if night.empty:
-        return pd.Series(dtype=float, name=column)
+        return pd.Series(dtype=float, name=column, index=pd.DatetimeIndex([]))
 
     # Regrouper par date locale, puis invalider les nuits trop peu observées.
     grouped = night.groupby(night.index.normalize())
