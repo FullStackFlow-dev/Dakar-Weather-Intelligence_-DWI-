@@ -48,3 +48,24 @@ Les routes d’écriture sont prévues pour une utilisation locale. Ajouter une
 authentification et une limitation de débit partagée avant toute exposition
 publique. Une panne de PostgreSQL ou de l’API est affichée dans l’interface.
 Aucune donnée de démonstration n’est substituée aux données indisponibles.
+
+## Collecte Windows supervisée
+
+Sur ce poste, la tâche Windows `DWI-FastAPI-Collector` démarre à l’ouverture de
+session et relance FastAPI si le processus s’arrête. Docker Desktop et le
+conteneur `dakar_weather_db` doivent être disponibles. Le superviseur attend leur
+démarrage. Il utilise le Python de l’environnement `.DWI` du projet local et
+récupère le mot de passe du conteneur en mémoire, sans l’écrire dans le dépôt.
+
+État et journal du superviseur
+
+```powershell
+Get-ScheduledTask -TaskName DWI-FastAPI-Collector
+Get-Content "$env:LOCALAPPDATA\DWI\logs\collector.log" -Tail 20
+Invoke-RestMethod http://127.0.0.1:8000/system/status
+```
+
+Pour arrêter la supervision, désactiver puis arrêter la tâche dans le
+Planificateur de tâches Windows. Le script `scripts/run-collector.py` reçoit
+les chemins de Docker et du Python du projet en arguments. Une modification
+ des chemins locaux nécessite de mettre à jour l’action de la tâche.
