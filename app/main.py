@@ -39,10 +39,16 @@ async def collect_periodically() -> None:
         await asyncio.sleep(600)
 
 
+def collector_enabled() -> bool:
+    embedded = os.getenv("DWI_EMBEDDED_COLLECTOR", "false").lower() == "true"
+    local = (os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() != "true"
+             and os.getenv("DWI_INGEST_ENABLED", "true").lower() == "true")
+    return embedded or local
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task = None
-    if os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() != "true" and os.getenv("DWI_INGEST_ENABLED", "true").lower() == "true":
+    if collector_enabled():
         task = asyncio.create_task(collect_periodically())
     yield
     if task:

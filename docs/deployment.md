@@ -2,22 +2,28 @@
 
 ## Architecture
 
-Vercel héberge web/. Render héberge FastAPI, PostgreSQL 17 et une tâche de collecte toutes les dix minutes. La tâche écrit dans PostgreSQL. L’API publique sert uniquement les données météo en lecture seule. Les données locales ne sont pas copiées automatiquement.
+Vercel héberge web/. Render héberge FastAPI et PostgreSQL 17. Les données locales ne sont pas copiées automatiquement.
 
-## Render
+## Aperçu gratuit Render
 
-Le fichier render.yaml décrit un Blueprint à la racine. Vérifier les plans et les coûts dans Render avant de créer les ressources. Les tâches cron et les commandes de pré-déploiement nécessitent des offres compatibles. Le compte Render doit avoir accès au dépôt GitHub.
+Le Blueprint render.yaml utilise explicitement les instances web et PostgreSQL Free. Le démarrage applique les migrations puis lance FastAPI. La collecte intégrée démarre avec le serveur et se répète toutes les dix minutes tant qu’il fonctionne. L’API publique reste en lecture seule.
 
-La commande de pré-déploiement applique les migrations Alembic. La base interdit les connexions depuis Internet. Render transmet son URL privée dans DATABASE_URL. Ne jamais publier cette valeur. La tâche cron utilise le même schéma et conserve les erreurs ETL en base.
+Le serveur gratuit peut s’endormir après 15 minutes sans trafic entrant. Les collectes s’arrêtent alors et reprennent au réveil. La fréquence est donc indicative. PostgreSQL Free expire après 30 jours, puis les données peuvent être supprimées après le délai de grâce de 14 jours. Il ne dispose pas de sauvegardes gérées. Ce déploiement convient à une démonstration. Exporter les données utiles avant expiration.
 
-Vérifier /health, puis /system/status et /analytics/daily?location=dakar. Les routes d’écriture sont désactivées avec DWI_PUBLIC_READ_ONLY=true. Les collectes sont déclenchées par le cron Render. Ajouter des limites de débit en périphérie et un rôle PostgreSQL de lecture dédié avant une exposition à grande échelle.
+Render limite chaque espace de travail à une base PostgreSQL gratuite. Les heures web et les ressources partagées sont soumises aux quotas Render. Voir https://render.com/docs/free.
+
+Créer un Blueprint depuis le dépôt GitHub avec la branche main et le fichier render.yaml. La base accepte uniquement les connexions privées. DATABASE_URL est fourni par Render et doit rester secret.
+
+## Production durable
+
+Une collecte continue nécessite un service qui reste disponible ou une tâche planifiée indépendante. Le plan gratuit ne garantit pas cette continuité. Pour une production durable, prévoir une base persistante avec sauvegardes, un service adapté et un cron indépendant exécutant python -m app.deployment.render_entry collect. Utiliser la commande de pré-déploiement pour les migrations sur les offres compatibles. Valider les coûts avant activation.
 
 ## Vercel
 
-Importer le dépôt GitHub avec Root Directory web et le framework Next.js. Définir DWI_API_URL avec l’URL HTTPS du service Render et DWI_READ_ONLY=true. Appliquer aux environnements concernés puis redéployer. Les aperçus doivent utiliser une base de test séparée si leurs données diffèrent de la production.
+Importer le dépôt avec Root Directory web et le framework Next.js. Définir DWI_API_URL avec l’URL HTTPS du service Render et DWI_READ_ONLY=true. Redéployer après modification des variables. Les aperçus doivent utiliser une base de test séparée si leurs données diffèrent de la production.
 
 ## Vérification
 
-Contrôler la page /cartes, la page /analyses et l’heure de dernière collecte. Vérifier les exécutions du cron et la table dwi.etl_runs. La première collecte doit avoir eu lieu avant que le tableau de bord affiche des données. Vérifier les sauvegardes et les limites du fournisseur avant la mise en production.
+Contrôler /health, /system/status et /analytics/daily?location=dakar sur Render. Vérifier /cartes, /analyses et l’heure de dernière collecte sur Vercel. La table dwi.etl_runs conserve les résultats ETL. Une première collecte est nécessaire pour afficher les données.
 
-Le déploiement local continue à fonctionner avec les paramètres habituels. La publication du code seule ne crée aucun service hébergé.
+Ajouter des limites de débit en périphérie et un rôle PostgreSQL de lecture dédié avant une exposition à grande échelle. Le déploiement local conserve ses paramètres habituels.
