@@ -27,3 +27,6 @@ Importer le dépôt avec Root Directory web et le framework Next.js. Définir DW
 Contrôler /health, /system/status et /analytics/daily?location=dakar sur Render. Vérifier /cartes, /analyses et l’heure de dernière collecte sur Vercel. La table dwi.etl_runs conserve les résultats ETL. Une première collecte est nécessaire pour afficher les données.
 
 Ajouter des limites de débit en périphérie et un rôle PostgreSQL de lecture dédié avant une exposition à grande échelle. Le déploiement local conserve ses paramètres habituels.
+## Source météo
+
+La collecte regroupe les coordonnées dans une requête Open-Meteo. Après une réponse HTTP 429, elle respecte Retry-After ou attend quinze minutes avant une nouvelle tentative. Les limites peuvent s’appliquer à l’adresse IP partagée de Render. L’API gratuite Open-Meteo est réservée aux usages non commerciaux et demande une attribution. Voir https://open-meteo.com/en/terms.

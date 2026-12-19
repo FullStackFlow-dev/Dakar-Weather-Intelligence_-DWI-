@@ -30,7 +30,7 @@ class PersistentWeatherSource:
         }
         self.locks = {loc.key: asyncio.Lock() for loc in LOCATIONS}
 
-    async def snapshot(self, key: str = "dakar", force: bool = False) -> Snapshot:
+    async def snapshot(self, key: str = "dakar", force: bool = False, raw: dict | None = None) -> Snapshot:
         location = LOCATION_BY_KEY[key]
         async with self.locks[key]:
             repository = self.repository_factory()
@@ -41,7 +41,7 @@ class PersistentWeatherSource:
                 if timedelta(0) <= age < limit:
                     return previous
             try:
-                raw = await self.sources[key].fetch(force=force)
+                raw = raw if raw is not None else await self.sources[key].fetch(force=force)
                 build_dashboard(raw)
             except (UpstreamUnavailableError, UpstreamDataError) as exc:
                 cause = exc.__cause__
@@ -69,11 +69,32 @@ class PersistentWeatherSource:
             return saved
 
     async def refresh_all(self, force: bool = False) -> list[Snapshot]:
+        payloads = {}
+        if all(type(self.sources[loc.key]) is OpenMeteoLiveSource for loc in LOCATIONS):
+            try:
+                rows = await self.sources[LOCATIONS[0].key].fetch_many(
+                    [(loc.latitude, loc.longitude) for loc in LOCATIONS]
+                )
+                payloads = dict(zip((loc.key for loc in LOCATIONS), rows))
+            except UpstreamUnavailableError as exc:
+                cause = exc.__cause__
+                status = cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None
+                logger.warning("Collecte groupée en échec, cause=%s http=%s",
+                               type(cause).__name__ if cause else type(exc).__name__, status)
+                if self.repository_factory is get_repository:
+                    from app.database.connection import engine
+                    from app.etl.weather_pipeline import record_collection_failure
+                    for loc in LOCATIONS:
+                        try:
+                            await asyncio.to_thread(record_collection_failure, engine, loc.key, exc)
+                        except SQLAlchemyError:
+                            logger.warning("Impossible de tracer l’échec de collecte.")
+                raise
         semaphore = asyncio.Semaphore(3)
 
         async def collect(key: str) -> Snapshot:
             async with semaphore:
-                return await self.snapshot(key, force)
+                return await self.snapshot(key, force, payloads.get(key))
 
         results = await asyncio.gather(*(collect(loc.key) for loc in LOCATIONS), return_exceptions=True)
         for result in results:
