@@ -4,7 +4,8 @@ import logging
 import os
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.dashboard_service import UpstreamDataError
@@ -41,7 +42,7 @@ async def collect_periodically() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task = None
-    if os.getenv("DWI_INGEST_ENABLED", "true").lower() == "true":
+    if os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() != "true" and os.getenv("DWI_INGEST_ENABLED", "true").lower() == "true":
         task = asyncio.create_task(collect_periodically())
     yield
     if task:
@@ -50,7 +51,20 @@ async def lifespan(app: FastAPI):
             await task
 
 
-app = FastAPI(title="Dakar Weather Intelligence API", version="0.2.0", lifespan=lifespan)
+PUBLIC_READ_ONLY = os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() == "true"
+app = FastAPI(title="Dakar Weather Intelligence API", version="0.2.0", lifespan=lifespan,
+              docs_url=None if PUBLIC_READ_ONLY else "/docs",
+              redoc_url=None if PUBLIC_READ_ONLY else "/redoc",
+              openapi_url=None if PUBLIC_READ_ONLY else "/openapi.json")
+
+
+@app.middleware("http")
+async def restrict_public_routes(request: Request, call_next):
+    allowed = {"/health", "/system/status", "/dashboard", "/locations", "/history", "/analytics/daily"}
+    if PUBLIC_READ_ONLY and (request.method != "GET" or request.url.path not in allowed):
+        return JSONResponse({"detail": "API publique en lecture seule"}, status_code=403)
+    return await call_next(request)
+
 app.include_router(analytics_router)
 app.include_router(dashboard_router)
 app.include_router(operations_router)

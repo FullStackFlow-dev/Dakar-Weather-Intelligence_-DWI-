@@ -1,6 +1,7 @@
 """Collecte météo et lecture des instantanés persistés."""
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -83,4 +84,9 @@ class PersistentWeatherSource:
         return snapshots
 
     async def fetch(self) -> dict[str, Any]:
+        if os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() == "true":
+            snapshot = await asyncio.to_thread(lambda: self.repository_factory().latest("dakar"))
+            if snapshot is None:
+                raise DatabaseUnavailableError("Aucune collecte disponible")
+            return snapshot.payload
         return (await self.snapshot()).payload

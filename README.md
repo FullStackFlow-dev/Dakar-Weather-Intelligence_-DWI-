@@ -54,7 +54,7 @@ This is the **target architecture**; most of these components are still on the r
 
 The operational branch provides automatic Open-Meteo weather collection for seven Dakar-area locations, JSON snapshots in PostgreSQL, an initial Alembic migration, a FastAPI dashboard and an interactive web interface. Collection runs every ten minutes while the API is running. The Windows supervisor is documented in docs/operations.md.
 
-The weather pipeline now retains Bronze JSON, validates and normalizes Silver measurements, and exposes a Gold daily forecast view and API. ETL attempts are tracked in PostgreSQL. See docs/etl.md for verification and backfill. Air quality, historical climatology, notification delivery and Power BI reports remain planned.
+The weather pipeline now retains Bronze JSON, validates and normalizes Silver measurements, and exposes a Gold daily forecast view and API. ETL attempts are tracked in PostgreSQL. See docs/etl.md for verification and backfill, and docs/deployment.md for GitHub, Render and Vercel deployment. Air quality, historical climatology, notification delivery and Power BI reports remain planned.
 
 ## Getting started
 

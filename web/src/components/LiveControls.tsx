@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-type Status = { database: string; lastCollectedAt: string | null };
+type Status = { database: string; lastCollectedAt: string | null; readOnly?: boolean };
 
 export function LiveControls() {
   const router = useRouter();
@@ -47,9 +47,9 @@ export function LiveControls() {
     {status?.lastCollectedAt && <span className="muted small">
       Collecté le {new Date(status.lastCollectedAt).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })}
     </span>}
-    <button className="action-button" onClick={refresh} disabled={busy}>
+    {status && !status.readOnly && <button className="action-button" onClick={refresh} disabled={busy}>
       {busy ? "Collecte en cours…" : "Actualiser les données"}
-    </button>
+    </button>}
     <span className="small" role="status">{message}</span>
   </div>;
 }

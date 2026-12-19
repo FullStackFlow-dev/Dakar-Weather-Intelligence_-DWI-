@@ -41,8 +41,8 @@ _DAY_LABELS = ("Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim.")
 PIPELINE = (
     PipelineStage(name="Ingestion", subtitle="API météo", status="implemented"),
     PipelineStage(name="Bronze", subtitle="Instantanés PostgreSQL", status="implemented"),
-    PipelineStage(name="Silver", subtitle="Données nettoyées et normalisées", status="planned"),
-    PipelineStage(name="Gold", subtitle="Indicateurs & agrégats métiers", status="planned"),
+    PipelineStage(name="Silver", subtitle="Données nettoyées et normalisées", status="implemented"),
+    PipelineStage(name="Gold", subtitle="Agrégats météo journaliers", status="implemented"),
     PipelineStage(name="BI & Insights", subtitle="Tableaux de bord, alertes, rapports", status="planned"),
 )
 

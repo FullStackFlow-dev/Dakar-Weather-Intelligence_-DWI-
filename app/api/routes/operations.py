@@ -1,5 +1,6 @@
 """État du stockage, collecte et historique des zones."""
 import asyncio
+import os
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -50,7 +51,8 @@ def system_status() -> dict:
     except DatabaseUnavailableError:
         raise HTTPException(503, "PostgreSQL indisponible ou migration manquante") from None
     return {
-        "database": "connected", "lastCollectedAt": latest.collected_at.isoformat() if latest else None,
+        "database": "connected", "readOnly": os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() == "true",
+        "lastCollectedAt": latest.collected_at.isoformat() if latest else None,
         "serverTime": datetime.now(timezone.utc).isoformat(),
     }
 

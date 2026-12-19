@@ -11,6 +11,7 @@ export function MapExplorer() {
   const [selected, setSelected] = useState("dakar");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [readOnly, setReadOnly] = useState(true);
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
@@ -32,6 +33,8 @@ export function MapExplorer() {
     }
   }
   useEffect(() => {
+    void fetch("/api/dwi/system/status", { cache: "no-store" })
+      .then((r) => r.ok ? r.json() : null).then((s) => setReadOnly(s?.readOnly !== false)).catch(() => {});
     void load(); window.addEventListener("dwi:updated", load);
     return () => window.removeEventListener("dwi:updated", load);
   }, [load]);
@@ -40,9 +43,9 @@ export function MapExplorer() {
     <div className="map-toolbar" aria-label="Couche affichée">
       {LAYERS.map((l) => <button key={l.key} className="action-button"
         aria-pressed={layer === l.key} onClick={() => setLayer(l.key)}>{l.label}</button>)}
-      <button className="action-button" onClick={refreshZones} disabled={loading}>
+      {!readOnly && <button className="action-button" onClick={refreshZones} disabled={loading}>
         {loading ? "Chargement…" : "Actualiser les zones"}
-      </button>
+      </button>}
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className="explorer-grid">

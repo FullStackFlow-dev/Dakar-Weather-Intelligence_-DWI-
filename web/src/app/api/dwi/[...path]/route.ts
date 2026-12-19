@@ -4,6 +4,9 @@ type Context = { params: Promise<{ path: string[] }> };
 const READ = new Set(["dashboard", "locations", "history", "system/status", "health"]);
 
 async function proxy(request: Request, context: Context, method: "GET" | "POST") {
+  if (method === "POST" && process.env.DWI_READ_ONLY === "true") {
+    return Response.json({ detail: "Collecte automatique uniquement" }, { status: 403 });
+  }
   const { path } = await context.params;
   const endpoint = path.join("/");
   if ((method === "GET" && !READ.has(endpoint)) || (method === "POST" && endpoint !== "refresh")) {
