@@ -204,7 +204,7 @@ main { display: grid; gap: 16px; }
 button:disabled { opacity: .6; cursor: wait; }
 .explorer-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap: 16px; }
 .explorer-map { position: relative; min-height: 480px; overflow: hidden; border-radius: var(--radius); }
-.explorer-map-canvas { position: absolute; inset: 0; }
+.explorer-map .explorer-map-canvas { position: absolute; inset: 0; }
 .map-reading { background: #102244; color: white; border: 1px solid #9cc6ff; padding: 4px 7px; border-radius: 8px; cursor: pointer; font: 600 11px var(--font); white-space: nowrap; }
 .map-reading.selected { background: #245bbb; border: 2px solid white; }
 .map-warning { position: absolute; bottom: 4px; left: 8px; background: #101e3e; padding: 4px; font-size: .75rem; }
