@@ -1,0 +1,31 @@
+name: DWI weather feed
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7,37 * * * *"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: weather-feed-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install httpx
+      - run: python -m scripts.collect_weather_feed
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public-weather
+      - name: Publish weather feed
+        id: deployment
+        uses: actions/deploy-pages@v4
