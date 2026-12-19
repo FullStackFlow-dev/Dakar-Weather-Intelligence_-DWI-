@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 async def collect_periodically() -> None:
     while True:
         try:
-            await get_persistent_source().refresh_all()
+            await get_persistent_source().refresh_all(force=True)
         except (DatabaseUnavailableError, UpstreamUnavailableError, UpstreamDataError):
             logger.warning("Collecte indisponible. Vérifier PostgreSQL, la migration et Open-Meteo.")
         await asyncio.sleep(600)
