@@ -1,3 +1,4 @@
+"""Vérification manuelle de la connexion PostgreSQL configurée pour DWI."""
 
 """Vérification manuelle de la connexion PostgreSQL configurée pour DWI."""
 

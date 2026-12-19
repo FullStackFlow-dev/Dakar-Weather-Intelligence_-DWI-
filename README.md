@@ -4,7 +4,7 @@
 
 A weather data and decision-support platform focused on Dakar, Senegal. DWI is being developed as a practical engineering project that combines data ingestion, PostgreSQL storage, weather-risk analysis, a Python API, and Power BI analytics.
 
-> **Project status: early development.** The repository currently contains the initial Python and PostgreSQL setup. The ETL pipeline, alert engine, API endpoints, notifications, and Power BI model are planned work and are not yet implemented.
+> **Status:** Local weather collection, PostgreSQL persistence, FastAPI and the interactive web interface are operational. The structured analytics pipeline is being developed incrementally.
 
 ## Project goals
 
@@ -45,22 +45,16 @@ This is the **target architecture**; most of these components are still on the r
 | Database access and migrations | SQLAlchemy 2, Alembic |
 | Data processing | Pandas, NumPy |
 | HTTP ingestion | HTTPX |
-| Scheduling | APScheduler |
+| Scheduling | asyncio in the FastAPI lifespan; Windows supervisor locally |
 | Data quality | Pandera |
 | BI | Power BI, SQL, DAX |
 | Local database environment | Docker Compose |
 
 ## Current implementation
 
-The repository currently provides:
+The operational branch provides automatic Open-Meteo weather collection for seven Dakar-area locations, JSON snapshots in PostgreSQL, an initial Alembic migration, a FastAPI dashboard and an interactive web interface. Collection runs every ten minutes while the API is running. The Windows supervisor is documented in docs/operations.md.
 
-- A modular Python package scaffold.
-- Environment-based application and database configuration.
-- A SQLAlchemy engine and session factory.
-- A Docker Compose service for PostgreSQL 17.
-- A script to check the PostgreSQL connection.
-
-The following are **not yet implemented**: production data collectors, ETL transformations and persistence, database models or migrations, weather alert rules, FastAPI routes, notification delivery, and the Power BI star schema and report.
+The weather pipeline now retains Bronze JSON, validates and normalizes Silver measurements, and exposes a Gold daily forecast view and API. ETL attempts are tracked in PostgreSQL. See docs/etl.md for verification and backfill, and docs/deployment.md for GitHub, Render and Vercel deployment. Air quality, historical climatology, notification delivery and Power BI reports remain planned.
 
 ## Getting started
 
@@ -124,9 +118,11 @@ python test_database.py
 
 A successful run prints a confirmation and the PostgreSQL server version.
 
-### Windows driver note
+### Database driver
 
-The current configuration uses `psycopg[binary]`. On one Windows development machine, Windows Application Control blocked the driver's native DLL, so the connection script failed while importing the driver—before it could test the database credentials or network connection. A pure-Python driver such as `pg8000` has been identified as a possible follow-up, but the repository has not yet been updated or verified with that driver. If you encounter this issue, treat the database connection step as unresolved rather than as a PostgreSQL server failure.
+The current SQLAlchemy configuration uses pg8000. The earlier psycopg binary driver encountered Windows Application Control restrictions on the development machine.
+
+For the API, migrations and local Windows supervisor, follow docs/operations.md. The existing container on this workstation exposes port 5433. Check the Compose configuration before starting another database container.
 
 ## Data and analytics direction
 
@@ -138,15 +134,15 @@ Cold Weather Intelligence is intended to consider perceived temperature and over
 
 ## Roadmap
 
-1. Resolve and verify the PostgreSQL driver and connection on the development environment.
-2. Define the PostgreSQL models and versioned schema migrations.
-3. Implement weather and air-quality ingestion, validation, transformation, and loading.
-4. Add configurable weather and cold-weather analysis rules.
-5. Build the FastAPI endpoints and notification delivery flow.
-6. Create analytics views, the Power BI star schema, and report measures.
-7. Add operational monitoring, repeatable integration checks, and deployment documentation.
+1. PostgreSQL connection and driver verification — completed locally.
+2. Snapshot, location, measurement and ETL audit migrations — completed for weather.
+3. Weather Bronze, Silver and Gold pipeline — operational locally. Add air quality next.
+4. Weather and comfort calculations — initial pure calculations and dashboard integration exist. Historical climatology and additional indicators remain planned.
+5. FastAPI and web dashboard — operational locally. Persistent alerts and notification delivery remain planned.
+6. Analytics views, Power BI star schema, DAX and reports — planned.
+7. Monitoring, integration checks and deployment hardening — in progress.
 
-Work is being completed incrementally. Each stage should be verified before the next one begins.
+Verify each stage before advancing. Model estimates are not station observations. Weather thresholds are provisional and are not official health or safety thresholds.
 
 ## Security
 

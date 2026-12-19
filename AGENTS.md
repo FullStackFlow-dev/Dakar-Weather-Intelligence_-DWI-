@@ -108,7 +108,7 @@ sorties), sans accès base de données, sans réseau, sans lecture de
 
 ## 7. Tests et vérification
 
-- Lancer depuis la racine : `python -m pytest` (le `python -m` ajoute la racine
+- Lancer depuis la racine : `python -m pytest tests` (le `python -m` ajoute la racine
   au chemin d'import ; un simple `pytest` peut échouer à importer `app`).
 - Tests unitaires (`tests/unit/`) : aucun accès base de données ni réseau.
   Tests d'intégration (`tests/integration/`) : nécessitent `docker compose up -d`.

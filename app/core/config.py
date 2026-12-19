@@ -2,6 +2,7 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     """Paramètres lus depuis l'environnement et le fichier ``.env``."""
 
