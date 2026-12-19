@@ -109,6 +109,20 @@ class PersistentWeatherSource:
                 raise result
         return snapshots
 
+    async def refresh_feed(self, url: str) -> list[Snapshot]:
+        from app.api.weather_feed import fetch_weather_feed
+
+        collected, payloads = await fetch_weather_feed(url)
+        repository = self.repository_factory()
+        results = []
+        for loc in LOCATIONS:
+            previous = await asyncio.to_thread(repository.latest, loc.key)
+            if previous and previous.collected_at >= collected:
+                results.append(previous)
+                continue
+            results.append(await self.snapshot(loc.key, force=True, raw=payloads[loc.key]))
+        return results
+
     async def fetch(self) -> dict[str, Any]:
         if os.getenv("DWI_PUBLIC_READ_ONLY", "false").lower() == "true":
             snapshot = await asyncio.to_thread(lambda: self.repository_factory().latest("dakar"))

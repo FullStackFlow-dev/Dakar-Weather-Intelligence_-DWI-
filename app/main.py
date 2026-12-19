@@ -21,7 +21,11 @@ logger = logging.getLogger(__name__)
 async def collect_periodically() -> None:
     while True:
         try:
-            await get_persistent_source().refresh_all(force=True)
+            feed_url = os.getenv("DWI_WEATHER_FEED_URL")
+            if feed_url:
+                await get_persistent_source().refresh_feed(feed_url)
+            else:
+                await get_persistent_source().refresh_all(force=True)
         except (DatabaseUnavailableError, UpstreamUnavailableError, UpstreamDataError):
             logger.warning("Collecte indisponible. Vérifier PostgreSQL, la migration et Open-Meteo.")
         except Exception as exc:
