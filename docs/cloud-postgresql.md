@@ -1,8 +1,8 @@
 # PostgreSQL et collecte cloud
 
-Le projet Supabase dédié héberge le schéma privé `dwi`. Les tâches pg_cron envoient une requête groupée à Open-Meteo avec pg_net toutes les 30 minutes. Le traitement reprend la réponse deux minutes plus tard et écrit Bronze, Silver et les traces ETL. La vue Gold agrège les mesures. Les appels et les traitements sont visibles dans `dwi.cloud_collection_requests` et `dwi.etl_runs`.
+Le projet Supabase dédié héberge le schéma privé `dwi`. Les tâches pg_cron envoient une requête groupée à Open-Meteo avec pg_net toutes les 30 minutes. Le traitement reprend la réponse deux minutes plus tard et écrit Bronze, Silver et les traces ETL. La requête ne demande pas les sept jours passés afin de limiter la charge Open-Meteo. Les prévisions couvrent toujours sept jours. La vue Gold agrège les mesures. Les appels et les traitements sont visibles dans `dwi.cloud_collection_requests` et `dwi.etl_runs`.
 
-Les fichiers dans `deploy/supabase` décrivent l’installation sur un projet vide. Les tâches sont créées par leur nom. Les tables et fonctions restent privées. Les limites du plan gratuit, notamment le stockage et la mise en pause des projets inactifs, doivent être surveillées.
+Les fichiers dans `deploy/supabase` décrivent l’installation sur un projet vide. Les exécuter dans l’ordre, y compris la correction de charge `004`. Les tâches sont créées par leur nom. Les tables et fonctions restent privées. Les limites du plan gratuit, notamment le stockage et la mise en pause des projets inactifs, doivent être surveillées.
 
 ## Reprise depuis Render
 
