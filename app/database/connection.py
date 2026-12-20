@@ -1,6 +1,9 @@
 
 """Initialise le moteur SQLAlchemy et fournit les sessions de base de données."""
 
+import os
+import ssl
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
@@ -10,6 +13,7 @@ from app.core.config import settings
 # Un moteur unique conserve un pool de connexions réutilisable par l'application.
 engine = create_engine(
     settings.database_url,
+    connect_args={"ssl_context": ssl.create_default_context()} if os.getenv("DWI_DB_TLS", "false").lower() == "true" else {},
     pool_pre_ping=True,
     echo=settings.APP_DEBUG,
 )

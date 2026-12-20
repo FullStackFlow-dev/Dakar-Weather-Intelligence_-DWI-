@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python -m app.deployment.render_entry migrate && python -m app.deployment.render_entry api
+    startCommand: python -m app.deployment.render_entry migrate && python -m app.deployment.copy_weather_database && python -m app.deployment.render_entry api
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
