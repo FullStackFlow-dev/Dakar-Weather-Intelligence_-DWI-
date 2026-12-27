@@ -2,44 +2,145 @@
 
 import { useState } from "react";
 
-interface Point { label: string; value: number }
+interface Point { label: string; value: number; detail?: string }
 interface ChartProps {
-  points: Point[]; unit: string; ariaLabel: string; color?: string;
-  min?: number; max: number; labelEvery?: number;
+  points: Point[];
+  unit: string;
+  ariaLabel: string;
+  color?: string;
+  min?: number;
+  max: number;
+  labelEvery?: number;
+  selectedIndex?: number | null;
+  onSelectIndex?: (index: number) => void;
+  sourceLabel?: string;
 }
 
-function InteractiveChart({ points, min = 0, max, unit, color, labelEvery = 1, ariaLabel, bars }: ChartProps & { bars: boolean }) {
-  const [active, setActive] = useState<number | null>(null);
-  const width = 320, height = 150, left = 38, right = 12, top = 14, bottom = 26;
+function InteractiveChart({
+  points,
+  min = 0,
+  max,
+  unit,
+  color,
+  labelEvery = 1,
+  ariaLabel,
+  bars,
+  selectedIndex,
+  onSelectIndex,
+  sourceLabel,
+}: ChartProps & { bars: boolean }) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const active = hovered !== null ? hovered : (selectedIndex ?? null);
+  const width = 320, height = 150, left = 38, right = 12, top = 16, bottom = 26;
   const plotW = width - left - right, plotH = height - top - bottom;
   const low = bars ? 0 : Math.min(min, ...points.map((p) => p.value));
   const high = Math.max(low + 1, max, ...points.map((p) => p.value));
-  const x = (i: number) => bars ? left + (i + .5) * plotW / Math.max(1, points.length)
+  const x = (i: number) => bars ? left + (i + 0.5) * plotW / Math.max(1, points.length)
     : left + (points.length <= 1 ? plotW / 2 : i * plotW / (points.length - 1));
   const y = (v: number) => top + plotH - (v - low) * plotH / (high - low);
   const path = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join(" ");
-  const selected = active === null ? null : points[active];
-  return <div className="interactive-chart">
-    <svg viewBox={`0 0 ${width} ${height}`} className="chart" role="group" aria-label={ariaLabel}>
-      {Array.from({ length: 5 }, (_, i) => low + i * (high - low) / 4).map((v, i) => <g key={i}>
-        <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className="chart-grid" />
-        <text x={left - 5} y={y(v) + 3} textAnchor="end" className="chart-tick">{Number(v.toFixed(1))}</text>
-      </g>)}
-      {!bars && <path d={path} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />}
-      {points.map((p, i) => <g key={p.label + i} tabIndex={0} role="button"
-        aria-label={`${p.label} : ${p.value} ${unit}`} onFocus={() => setActive(i)}
-        onMouseEnter={() => setActive(i)} onClick={() => setActive(i)}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(i); } }}>
-        {bars ? <rect x={x(i) - plotW / Math.max(1, points.length) * .3} y={y(p.value)}
-          width={plotW / Math.max(1, points.length) * .6} height={top + plotH - y(p.value)}
-          rx="2" fill={color} opacity={active === null || active === i ? 1 : .55} />
-          : <><circle cx={x(i)} cy={y(p.value)} r="9" fill="transparent" />
-            <circle cx={x(i)} cy={y(p.value)} r={active === i ? 5 : 3} fill={color} /></>}
-        {i % labelEvery === 0 && <text x={x(i)} y={height - 8} textAnchor="middle" className="chart-tick">{p.label}</text>}
-      </g>)}
-    </svg>
-    <p className="chart-detail" aria-live="polite">{selected ? `${selected.label} · ${selected.value} ${unit}` : "Sélectionnez un point pour voir sa valeur."}</p>
-  </div>;
+  const selected = active === null ? null : points[active] ?? null;
+
+  const choose = (i: number) => {
+    setHovered(i);
+    onSelectIndex?.(i);
+  };
+
+  return (
+    <div className="interactive-chart">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="chart"
+        role="group"
+        aria-label={ariaLabel}
+        onMouseLeave={() => setHovered(null)}
+      >
+        {Array.from({ length: 5 }, (_, i) => low + i * (high - low) / 4).map((v, i) => (
+          <g key={i}>
+            <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className="chart-grid" />
+            <text x={left - 5} y={y(v) + 3} textAnchor="end" className="chart-tick">{Number(v.toFixed(1))}</text>
+          </g>
+        ))}
+        {!bars && <path d={path} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />}
+        {points.map((p, i) => {
+          const isCurrent = active === i || selectedIndex === i;
+          const isDimmed = active !== null && active !== i && selectedIndex !== i;
+          return (
+            <g
+              key={p.label + i}
+              tabIndex={0}
+              role="button"
+              aria-label={`${p.label} : ${p.value} ${unit}${sourceLabel ? ` (${sourceLabel})` : ""}`}
+              aria-pressed={selectedIndex !== undefined ? selectedIndex === i : undefined}
+              onFocus={() => setHovered(i)}
+              onBlur={() => setHovered(null)}
+              onMouseEnter={() => setHovered(i)}
+              onClick={() => choose(i)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  choose(i);
+                }
+              }}
+              style={{ cursor: "pointer" }}
+            >
+              {bars ? (
+                <rect
+                  x={x(i) - plotW / Math.max(1, points.length) * 0.3}
+                  y={y(p.value)}
+                  width={plotW / Math.max(1, points.length) * 0.6}
+                  height={Math.max(2, top + plotH - y(p.value))}
+                  rx="2"
+                  fill={isCurrent ? "#60b8ff" : color}
+                  stroke={selectedIndex === i ? "#ffffff" : "none"}
+                  strokeWidth={selectedIndex === i ? 1.2 : 0}
+                  opacity={isDimmed ? 0.48 : 1}
+                />
+              ) : (
+                <>
+                  <circle cx={x(i)} cy={y(p.value)} r="10" fill="transparent" />
+                  {isCurrent && (
+                    <circle
+                      cx={x(i)}
+                      cy={y(p.value)}
+                      r="7.5"
+                      fill="none"
+                      stroke={color}
+                      strokeOpacity="0.45"
+                      strokeWidth="2"
+                    />
+                  )}
+                  <circle
+                    cx={x(i)}
+                    cy={y(p.value)}
+                    r={isCurrent ? 4.8 : 3}
+                    fill={isCurrent ? "#ffffff" : color}
+                    stroke={color}
+                    strokeWidth={isCurrent ? 2 : 0}
+                  />
+                </>
+              )}
+              {i % labelEvery === 0 && (
+                <text
+                  x={x(i)}
+                  y={height - 8}
+                  textAnchor="middle"
+                  className={isCurrent ? "chart-tick chart-tick-active" : "chart-tick"}
+                >
+                  {p.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <p className="chart-detail" aria-live="polite">
+        {selected
+          ? `${selected.label} · ${selected.value.toString().replace(".", ",")} ${unit}${selected.detail ? ` — ${selected.detail}` : ""}${sourceLabel ? ` · ${sourceLabel}` : ""}`
+          : `Survolez ou cliquez un point pour afficher la valeur.${sourceLabel ? ` · ${sourceLabel}` : ""}`}
+      </p>
+    </div>
+  );
 }
 
 export function LineChart(props: ChartProps) {

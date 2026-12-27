@@ -3,7 +3,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-type Status = { database: string; lastCollectedAt: string | null; readOnly?: boolean };
+type Status = {
+  database: string;
+  lastCollectedAt: string | null;
+  readOnly?: boolean;
+  source?: "github-feed" | "open-meteo-fallback" | null;
+  feedStatus?: "fresh" | "stale" | "unavailable" | null;
+  zonesCount?: number;
+  metarCount?: number;
+  metarLastObservedAt?: string | null;
+};
+
+function connectionLabel(status: Status | null): string {
+  if (!status) return "Source indisponible";
+  if (status.database === "degraded") return "Collecte dégradée";
+  if (status.source === "github-feed") return "Flux DWI actif";
+  if (status.source === "open-meteo-fallback") return "Open-Meteo en direct";
+  return "Source connectée";
+}
 
 export function LiveControls() {
   const router = useRouter();
@@ -32,7 +49,13 @@ export function LiveControls() {
         const body = await response.json().catch(() => null);
         throw new Error(body?.detail ?? "Actualisation impossible");
       }
-      setMessage("Collecte enregistrée.");
+      const result = (await response.json().catch(() => null)) as
+        | { zones?: number; metarStations?: number }
+        | null;
+      const details = result?.zones
+        ? ` (${result.zones} zones${typeof result.metarStations === "number" ? `, ${result.metarStations} stations METAR` : ""})`
+        : "";
+      setMessage(`Collecte actualisée${details}.`);
       await loadStatus();
       router.refresh();
       window.dispatchEvent(new Event("dwi:updated"));
@@ -40,13 +63,19 @@ export function LiveControls() {
       setMessage(error instanceof Error ? error.message : "Actualisation impossible");
     } finally { setBusy(false); }
   }
+  const ok = Boolean(status && status.database !== "degraded");
   return <div className="live-controls">
-    <span className={`pill ${status ? "connection-ok" : "connection-off"}`}>
-      {status ? "PostgreSQL connecté" : "PostgreSQL indisponible"}
+    <span className={`pill ${ok ? "connection-ok" : "connection-off"}`}>
+      {connectionLabel(status)}
     </span>
     {status?.lastCollectedAt && <span className="muted small">
-      Collecté le {new Date(status.lastCollectedAt).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })}
+      Modèle : {new Date(status.lastCollectedAt).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })} UTC
     </span>}
+    {status?.metarLastObservedAt && (
+      <span className="muted small">
+        METAR ({status.metarCount ?? 0}) : {new Date(status.metarLastObservedAt).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })} UTC
+      </span>
+    )}
     {status && !status.readOnly && <button className="action-button" onClick={refresh} disabled={busy}>
       {busy ? "Collecte en cours…" : "Actualiser les données"}
     </button>}

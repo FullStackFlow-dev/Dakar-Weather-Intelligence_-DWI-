@@ -3,13 +3,64 @@ import { StatusBadge } from "@/components/Badges";
 import { PageHeader } from "@/components/PageHeader";
 import { getDailyForecast } from "@/lib/analytics";
 import { getDashboard } from "@/lib/api";
+import { getEngineLocations } from "@/lib/dwi-engine";
+import type { LocationReading } from "@/lib/locations";
+import { EXTERNAL_DWI_API_URL } from "@/lib/server-api";
+import {
+  buildModelMetarComparisons,
+  getMetarStations,
+  summarizeModelMetarComparisons,
+} from "@/lib/stations";
 
 export const metadata = { title: "Analyses – DWI" };
+export const dynamic = "force-dynamic";
+
+function formatSigned(value: number | null, unit: string): string {
+  if (value === null) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return `${sign}${Math.abs(value).toFixed(1).replace(".", ",")} ${unit}`;
+}
+
+function formatVal(value: number | null, unit: string, digits = 1): string {
+  if (value === null) return "—";
+  return `${value.toFixed(digits).replace(".", ",")} ${unit}`;
+}
+
+function deltaClass(value: number | null, threshold: number): string {
+  if (value === null) return "muted";
+  return Math.abs(value) >= threshold ? "delta-warn" : "delta-ok";
+}
+
+async function getLocations(): Promise<LocationReading[]> {
+  if (EXTERNAL_DWI_API_URL) {
+    try {
+      const response = await fetch(`${EXTERNAL_DWI_API_URL}/locations`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      return response.ok ? ((await response.json()) as LocationReading[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  try {
+    return await getEngineLocations();
+  } catch {
+    return [];
+  }
+}
 
 export default async function AnalysesPage() {
-  const [d, daily] = await Promise.all([getDashboard(), getDailyForecast()]);
+  const [d, daily, readings, stations] = await Promise.all([
+    getDashboard(),
+    getDailyForecast(),
+    getLocations(),
+    getMetarStations(),
+  ]);
   if (!d) return <DataUnavailable />;
   const i = d.comfortInsight;
+  const comparisons = buildModelMetarComparisons(stations, readings);
+  const diagnostic = summarizeModelMetarComparisons(stations, comparisons);
   return (
     <>
       <PageHeader
@@ -40,10 +91,85 @@ export default async function AnalysesPage() {
           </article>
         ))}
       </section>
+      <section className="card" aria-label="Comparaison Open-Meteo et METAR">
+        <h2>Écart Open-Meteo vs stations réelles (METAR)</h2>
+        <p className="muted small">
+          Écart calculé en <strong>modèle − observé</strong>. Un signe <strong>+</strong> signifie qu’Open-Meteo surestime la mesure réelle ; <strong>−</strong> qu’il la sous-estime.
+        </p>
+        {comparisons.length ? (
+          <>
+            <div className="table-scroll">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Station réelle</th>
+                    <th>Zone Open-Meteo</th>
+                    <th>Temp. (modèle / réel)</th>
+                    <th>Écart temp.</th>
+                    <th>Humidité (modèle / réel)</th>
+                    <th>Écart hum.</th>
+                    <th>Vent (modèle / réel)</th>
+                    <th>Écart vent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparisons.map((row) => (
+                    <tr key={row.icaoId} title={row.rawOb ?? undefined}>
+                      <td>
+                        <strong>{row.stationLabel}</strong>
+                        <div className="muted small">
+                          Mesuré à {new Date(row.observedAt).toLocaleTimeString("fr-FR", {
+                            timeZone: "Africa/Dakar",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })} UTC
+                        </div>
+                      </td>
+                      <td>
+                        {row.zoneName}
+                        <div className="muted small">{row.distanceNote}</div>
+                      </td>
+                      <td>
+                        {formatVal(row.tempModelC, "°C")} / {formatVal(row.tempMetarC, "°C")}
+                      </td>
+                      <td className={deltaClass(row.tempDeltaC, 1.5)}>
+                        <strong>{formatSigned(row.tempDeltaC, "°C")}</strong>
+                      </td>
+                      <td>
+                        {formatVal(row.humidityModelPct, "%", 0)} / {formatVal(row.humidityMetarPct, "%", 0)}
+                      </td>
+                      <td className={deltaClass(row.humidityDeltaPct, 15)}>
+                        <strong>{formatSigned(row.humidityDeltaPct, "%")}</strong>
+                      </td>
+                      <td>
+                        {formatVal(row.windModelKmh, "km/h")} / {formatVal(row.windMetarKmh, "km/h")}
+                      </td>
+                      <td className={deltaClass(row.windDeltaKmh, 5)}>
+                        <strong>{formatSigned(row.windDeltaKmh, "km/h")}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {(diagnostic.coastalInlandNote || diagnostic.modelBiasNotes.length > 0) && (
+              <div className="alert-item">
+                <strong>Lecture automatique des écarts en cours</strong>
+                {diagnostic.coastalInlandNote && <p className="small">{diagnostic.coastalInlandNote}</p>}
+                {diagnostic.modelBiasNotes.length > 0 && (
+                  <p className="muted small">{diagnostic.modelBiasNotes.join(" ")}</p>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="muted">Comparaison indisponible pour le moment (stations METAR ou relevés Open-Meteo non disponibles).</p>
+        )}
+      </section>
       <section className="card">
         <h2>Prévisions agrégées pour Dakar</h2>
         <p className="muted">Dernière collecte disponible par date de validité. Les agrégats proviennent de la couche Gold.</p>
-        {daily && daily.length ? <div className="table-scroll"><table>
+        {daily && daily.length ? <div className="table-scroll"><table className="table">
           <thead><tr><th>Date</th><th>Min. °C</th><th>Max. °C</th><th>Humidité %</th><th>Vent max. m/s</th><th>Pluie mm</th><th>Heures</th></tr></thead>
           <tbody>{daily.map((r) => <tr key={r.valid_date}>
             <td>{r.valid_date}</td><td>{r.temperature_min_c?.toFixed(1) ?? "—"}</td>

@@ -1,4 +1,5 @@
-import { DWI_API_URL } from "./server-api";
+import { getEngineDailyForecast } from "./dwi-engine";
+import { EXTERNAL_DWI_API_URL } from "./server-api";
 
 export type DailyForecast = {
   valid_date: string; collected_at: string; hourly_points: number;
@@ -7,12 +8,15 @@ export type DailyForecast = {
 };
 
 export async function getDailyForecast(): Promise<DailyForecast[] | null> {
-  try {
-    const response = await fetch(`${DWI_API_URL}/analytics/daily?location=dakar`, {
-      cache: "no-store", signal: AbortSignal.timeout(10000),
-    });
-    return response.ok ? await response.json() as DailyForecast[] : null;
-  } catch {
-    return null;
+  if (EXTERNAL_DWI_API_URL) {
+    try {
+      const response = await fetch(`${EXTERNAL_DWI_API_URL}/analytics/daily?location=dakar`, {
+        cache: "no-store", signal: AbortSignal.timeout(10000),
+      });
+      return response.ok ? await response.json() as DailyForecast[] : null;
+    } catch {
+      return null;
+    }
   }
+  return getEngineDailyForecast("dakar", 14);
 }

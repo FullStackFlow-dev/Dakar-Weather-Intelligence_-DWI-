@@ -60,6 +60,47 @@ export interface PipelineStage {
   status: FeatureStatus;
 }
 
+export interface DashboardStationSummary {
+  icaoId: string;
+  label: string;
+  observedAt: string;
+  temperatureC: number | null;
+  dewPointC: number | null;
+  humidityPct: number | null;
+  windKmh: number | null;
+  windGustKmh: number | null;
+  windDirection: string | null;
+  pressureHpa: number | null;
+  visibilityLabel: string | null;
+  observedWeather: string | null;
+  rawOb: string | null;
+}
+
+export interface DashboardMetarComparison {
+  icaoId: string;
+  stationLabel: string;
+  observedAt: string;
+  zoneName: string;
+  tempModelC: number | null;
+  tempMetarC: number | null;
+  tempDeltaC: number | null;
+  humidityModelPct: number | null;
+  humidityMetarPct: number | null;
+  humidityDeltaPct: number | null;
+  windModelKmh: number | null;
+  windMetarKmh: number | null;
+  windDeltaKmh: number | null;
+}
+
+export interface DashboardMeta {
+  collectedAt: string;
+  source: "github-feed" | "open-meteo-fallback" | "external-api" | null;
+  feedStatus: "fresh" | "stale" | "unavailable" | null;
+  metarLastObservedAt: string | null;
+  metarStations: DashboardStationSummary[];
+  modelVsMetar: DashboardMetarComparison[];
+}
+
 export interface DashboardData {
   /** true quand les valeurs sont fictives (aucune API branchée). */
   isDemo: boolean;
@@ -70,4 +111,5 @@ export interface DashboardData {
   comfortIndicators: ComfortIndicator[];
   comfortInsight: ComfortInsight;
   pipeline: PipelineStage[];
+  meta?: DashboardMeta;
 }

@@ -16,7 +16,7 @@ export function HistoryExplorer() {
       if (!response.ok) throw new Error();
       setRows(await response.json());
     } catch {
-      setRows([]); setError("Historique indisponible. Vérifiez PostgreSQL.");
+      setRows([]); setError("Historique indisponible. Vérifiez la source météo.");
     } finally { setLoading(false); }
   }, [location, limit]);
   useEffect(() => {
