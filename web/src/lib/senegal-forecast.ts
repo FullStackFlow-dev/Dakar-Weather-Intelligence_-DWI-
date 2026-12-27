@@ -321,10 +321,10 @@ export function computeMoonPhase(date = new Date()): MoonInfo {
   return { phaseLabel: "Dernier croissant", shortLabel: "Décroissant", illuminationPct };
 }
 
-interface StoredForecastBundle {
+interface StoredSummaryBundle {
   fetchedAt: string;
   cities: CitySummaryForecast[];
-  hourlyByKey: Map<string, HourlyForecastPoint[]>;
+  sunByKey: Map<string, Map<string, { rise: string | null; set: string | null }>>;
 }
 
 interface CacheEntry<T> {
@@ -332,10 +332,79 @@ interface CacheEntry<T> {
   data: T;
 }
 
+const LOCATION_BY_KEY = new Map(FORECAST_LOCATIONS.map((c) => [c.key, c]));
+const SUMMARY_BATCH_SIZE = 23;
+const OPEN_METEO_TIMEOUT_MS = 10_000;
+const OPEN_METEO_MAX_ATTEMPTS = 2;
+
 const globalForForecast = globalThis as typeof globalThis & {
-  __dwiFullForecastCache?: CacheEntry<StoredForecastBundle>;
+  __dwiSummaryForecastCacheV2?: CacheEntry<StoredSummaryBundle>;
+  __dwiSummaryInFlightV2?: Promise<StoredSummaryBundle>;
+  __dwiCityHourlyCacheV2?: Map<string, CacheEntry<HourlyForecastPoint[]>>;
+  __dwiCityHourlyInFlightV2?: Map<string, Promise<HourlyForecastPoint[]>>;
   __dwiRadarCacheV2?: CacheEntry<RadarMetadata | null>;
 };
+
+function getHourlyCacheMap(): Map<string, CacheEntry<HourlyForecastPoint[]>> {
+  if (!globalForForecast.__dwiCityHourlyCacheV2) {
+    globalForForecast.__dwiCityHourlyCacheV2 = new Map();
+  }
+  return globalForForecast.__dwiCityHourlyCacheV2;
+}
+
+function getHourlyInFlightMap(): Map<string, Promise<HourlyForecastPoint[]>> {
+  if (!globalForForecast.__dwiCityHourlyInFlightV2) {
+    globalForForecast.__dwiCityHourlyInFlightV2 = new Map();
+  }
+  return globalForForecast.__dwiCityHourlyInFlightV2;
+}
+
+function safeErrorLabel(err: unknown): string {
+  if (err instanceof Error) return `${err.name}: ${err.message}`;
+  return String(err);
+}
+
+function parseRetryAfterMs(headerVal: string | null): number {
+  if (!headerVal) return 600;
+  const secs = Number(headerVal);
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.min(Math.max(Math.round(secs * 1000), 300), 2000);
+  }
+  return 600;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchJsonWithRetry<T>(url: string, label: string): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= OPEN_METEO_MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS),
+      });
+      if (res.ok) {
+        return (await res.json()) as T;
+      }
+      lastError = new Error(`HTTP ${res.status}`);
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === OPEN_METEO_MAX_ATTEMPTS) {
+        throw lastError;
+      }
+      await sleep(parseRetryAfterMs(res.headers.get("retry-after")));
+    } catch (err) {
+      lastError = err;
+      if (attempt === OPEN_METEO_MAX_ATTEMPTS) {
+        console.error(`[DWI forecast-map] ${label} échec définitif: ${safeErrorLabel(err)}`);
+        throw err;
+      }
+      await sleep(450 * attempt);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`${label} échec`);
+}
 
 async function fetchRadarMetadata(force = false): Promise<RadarMetadata | null> {
   const cached = globalForForecast.__dwiRadarCacheV2;
@@ -346,7 +415,7 @@ async function fetchRadarMetadata(force = false): Promise<RadarMetadata | null> 
   try {
     const res = await fetch(RAINVIEWER_URL, {
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return cached?.data ?? null;
     const json = (await res.json()) as {
@@ -374,22 +443,13 @@ async function fetchRadarMetadata(force = false): Promise<RadarMetadata | null> 
   }
 }
 
-async function fetchForecastBundle(force = false): Promise<StoredForecastBundle> {
-  const cached = globalForForecast.__dwiFullForecastCache;
-  if (!force && cached && Date.now() - cached.fetchedAt < FORECAST_CACHE_TTL_MS) {
-    return cached.data;
-  }
-
+function buildSummaryUrl(batch: ForecastLocationMeta[]): string {
   const url = new URL(OPEN_METEO_URL);
-  url.searchParams.set("latitude", FORECAST_LOCATIONS.map((c) => c.lat).join(","));
-  url.searchParams.set("longitude", FORECAST_LOCATIONS.map((c) => c.lon).join(","));
+  url.searchParams.set("latitude", batch.map((c) => c.lat).join(","));
+  url.searchParams.set("longitude", batch.map((c) => c.lon).join(","));
   url.searchParams.set(
     "current",
     "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
-  );
-  url.searchParams.set(
-    "hourly",
-    "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index",
   );
   url.searchParams.set(
     "daily",
@@ -398,16 +458,31 @@ async function fetchForecastBundle(force = false): Promise<StoredForecastBundle>
   url.searchParams.set("forecast_days", "10");
   url.searchParams.set("wind_speed_unit", "kmh");
   url.searchParams.set("timezone", "Africa/Dakar");
+  return url.toString();
+}
 
-  const res = await fetch(url.toString(), {
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) {
-    if (cached) return cached.data;
-    throw new Error(`Open-Meteo HTTP ${res.status}`);
-  }
-  const rawJson = (await res.json()) as OpenMeteoForecastItem | OpenMeteoForecastItem[];
+function buildHourlyUrl(meta: ForecastLocationMeta): string {
+  const url = new URL(OPEN_METEO_URL);
+  url.searchParams.set("latitude", String(meta.lat));
+  url.searchParams.set("longitude", String(meta.lon));
+  url.searchParams.set(
+    "hourly",
+    "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index",
+  );
+  url.searchParams.set("daily", "sunrise,sunset");
+  url.searchParams.set("forecast_days", "10");
+  url.searchParams.set("wind_speed_unit", "kmh");
+  url.searchParams.set("timezone", "Africa/Dakar");
+  return url.toString();
+}
+
+function parseSummaryBatch(
+  batch: ForecastLocationMeta[],
+  rawJson: OpenMeteoForecastItem | OpenMeteoForecastItem[],
+): {
+  cities: CitySummaryForecast[];
+  sunByKey: Map<string, Map<string, { rise: string | null; set: string | null }>>;
+} {
   const list = Array.isArray(rawJson) ? rawJson : [rawJson];
   const indexed = new Map<number, OpenMeteoForecastItem>();
   for (let i = 0; i < list.length; i++) {
@@ -416,10 +491,10 @@ async function fetchForecastBundle(force = false): Promise<StoredForecastBundle>
   }
 
   const cities: CitySummaryForecast[] = [];
-  const hourlyByKey = new Map<string, HourlyForecastPoint[]>();
+  const sunByKey = new Map<string, Map<string, { rise: string | null; set: string | null }>>();
 
-  for (let i = 0; i < FORECAST_LOCATIONS.length; i++) {
-    const meta = FORECAST_LOCATIONS[i];
+  for (let i = 0; i < batch.length; i++) {
+    const meta = batch[i];
     const item = indexed.get(i);
     const cur = item?.current;
     const curTime = cur?.time;
@@ -465,37 +540,7 @@ async function fetchForecastBundle(force = false): Promise<StoredForecastBundle>
       });
     }
 
-    const hTimes = item?.hourly?.time ?? [];
-    const hourly: HourlyForecastPoint[] = [];
-    for (let h = 0; h < hTimes.length; h++) {
-      const t = hTimes[h];
-      const date = t.slice(0, 10);
-      const sun = sunByDate.get(date);
-      const isDay = isDayHour(t, sun?.rise, sun?.set);
-      const code = numOrNull(item?.hourly?.weather_code?.[h], 0);
-      const dirDeg = numOrNull(item?.hourly?.wind_direction_10m?.[h], 0);
-      hourly.push({
-        time: t,
-        date,
-        tempC: numOrNull(item?.hourly?.temperature_2m?.[h], 1),
-        rhPct: numOrNull(item?.hourly?.relative_humidity_2m?.[h], 0),
-        precipMm: numOrNull(item?.hourly?.precipitation?.[h], 1),
-        precipProbPct: numOrNull(item?.hourly?.precipitation_probability?.[h], 0),
-        code,
-        condition: conditionFromWmo(code),
-        glyph: glyphFromWmo(code, isDay),
-        conditionLabel: wmoLabelFr(code),
-        isDay,
-        cloudPct: numOrNull(item?.hourly?.cloud_cover?.[h], 0),
-        windKmh: numOrNull(item?.hourly?.wind_speed_10m?.[h], 0),
-        windGustsKmh: numOrNull(item?.hourly?.wind_gusts_10m?.[h], 0),
-        windDirDeg: dirDeg,
-        windDirLabel: compassFr(dirDeg),
-        uv: numOrNull(item?.hourly?.uv_index?.[h], 1),
-      });
-    }
-    hourlyByKey.set(meta.key, hourly);
-
+    sunByKey.set(meta.key, sunByDate);
     const todaySun = sunByDate.get(curTime.slice(0, 10));
     const curIsDay = isDayHour(curTime, todaySun?.rise, todaySun?.set);
     const curCode = numOrNull(cur.weather_code, 0);
@@ -525,33 +570,198 @@ async function fetchForecastBundle(force = false): Promise<StoredForecastBundle>
     });
   }
 
-  const data: StoredForecastBundle = {
-    fetchedAt: new Date().toISOString(),
-    cities,
-    hourlyByKey,
-  };
-  globalForForecast.__dwiFullForecastCache = { fetchedAt: Date.now(), data };
-  return data;
+  return { cities, sunByKey };
+}
+
+function parseHourlyItem(
+  item: OpenMeteoForecastItem,
+  fallbackSun?: Map<string, { rise: string | null; set: string | null }>,
+): HourlyForecastPoint[] {
+  const sunByDate = new Map<string, { rise: string | null; set: string | null }>(fallbackSun);
+  const dTimes = item.daily?.time ?? [];
+  for (let d = 0; d < dTimes.length; d++) {
+    sunByDate.set(dTimes[d], {
+      rise: item.daily?.sunrise?.[d] ?? null,
+      set: item.daily?.sunset?.[d] ?? null,
+    });
+  }
+
+  const hTimes = item.hourly?.time ?? [];
+  const hourly: HourlyForecastPoint[] = [];
+  for (let h = 0; h < hTimes.length; h++) {
+    const t = hTimes[h];
+    const date = t.slice(0, 10);
+    const sun = sunByDate.get(date);
+    const isDay = isDayHour(t, sun?.rise, sun?.set);
+    const code = numOrNull(item.hourly?.weather_code?.[h], 0);
+    const dirDeg = numOrNull(item.hourly?.wind_direction_10m?.[h], 0);
+    hourly.push({
+      time: t,
+      date,
+      tempC: numOrNull(item.hourly?.temperature_2m?.[h], 1),
+      rhPct: numOrNull(item.hourly?.relative_humidity_2m?.[h], 0),
+      precipMm: numOrNull(item.hourly?.precipitation?.[h], 1),
+      precipProbPct: numOrNull(item.hourly?.precipitation_probability?.[h], 0),
+      code,
+      condition: conditionFromWmo(code),
+      glyph: glyphFromWmo(code, isDay),
+      conditionLabel: wmoLabelFr(code),
+      isDay,
+      cloudPct: numOrNull(item.hourly?.cloud_cover?.[h], 0),
+      windKmh: numOrNull(item.hourly?.wind_speed_10m?.[h], 0),
+      windGustsKmh: numOrNull(item.hourly?.wind_gusts_10m?.[h], 0),
+      windDirDeg: dirDeg,
+      windDirLabel: compassFr(dirDeg),
+      uv: numOrNull(item.hourly?.uv_index?.[h], 1),
+    });
+  }
+  return hourly;
+}
+
+async function fetchSummaryBundle(force = false): Promise<StoredSummaryBundle> {
+  const cached = globalForForecast.__dwiSummaryForecastCacheV2;
+  if (!force && cached && Date.now() - cached.fetchedAt < FORECAST_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  if (!force && globalForForecast.__dwiSummaryInFlightV2) {
+    return globalForForecast.__dwiSummaryInFlightV2;
+  }
+
+  const run = (async (): Promise<StoredSummaryBundle> => {
+    const batches: ForecastLocationMeta[][] = [];
+    for (let i = 0; i < FORECAST_LOCATIONS.length; i += SUMMARY_BATCH_SIZE) {
+      batches.push(FORECAST_LOCATIONS.slice(i, i + SUMMARY_BATCH_SIZE));
+    }
+
+    const settled = await Promise.allSettled(
+      batches.map((batch, idx) =>
+        fetchJsonWithRetry<OpenMeteoForecastItem | OpenMeteoForecastItem[]>(
+          buildSummaryUrl(batch),
+          `summary-batch-${idx + 1}`,
+        ).then((json) => parseSummaryBatch(batch, json)),
+      ),
+    );
+
+    const byKey = new Map<string, CitySummaryForecast>();
+    const sunByKey = new Map<string, Map<string, { rise: string | null; set: string | null }>>();
+    let freshCitiesCount = 0;
+
+    for (const res of settled) {
+      if (res.status === "fulfilled") {
+        freshCitiesCount += res.value.cities.length;
+        for (const c of res.value.cities) byKey.set(c.key, c);
+        for (const [k, v] of res.value.sunByKey) sunByKey.set(k, v);
+      }
+    }
+
+    if (freshCitiesCount === 0) {
+      if (cached) return cached.data;
+      const firstErr = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
+      throw firstErr?.reason ?? new Error("Open-Meteo indisponible");
+    }
+
+    // Preserve any previously cached cities if one batch partially failed.
+    if (cached && byKey.size < FORECAST_LOCATIONS.length) {
+      for (const prevCity of cached.data.cities) {
+        if (!byKey.has(prevCity.key)) byKey.set(prevCity.key, prevCity);
+      }
+      for (const [k, v] of cached.data.sunByKey) {
+        if (!sunByKey.has(k)) sunByKey.set(k, v);
+      }
+    }
+
+    const orderedCities: CitySummaryForecast[] = [];
+    for (const meta of FORECAST_LOCATIONS) {
+      const found = byKey.get(meta.key);
+      if (found) orderedCities.push(found);
+    }
+
+    const data: StoredSummaryBundle = {
+      fetchedAt: new Date().toISOString(),
+      cities: orderedCities,
+      sunByKey,
+    };
+
+    // Only extend full TTL when all batches succeeded; otherwise keep short-lived cache for retry.
+    const allOk = settled.every((s) => s.status === "fulfilled");
+    globalForForecast.__dwiSummaryForecastCacheV2 = {
+      fetchedAt: allOk ? Date.now() : Date.now() - FORECAST_CACHE_TTL_MS + 60_000,
+      data,
+    };
+    return data;
+  })();
+
+  globalForForecast.__dwiSummaryInFlightV2 = run;
+  try {
+    return await run;
+  } finally {
+    if (globalForForecast.__dwiSummaryInFlightV2 === run) {
+      delete globalForForecast.__dwiSummaryInFlightV2;
+    }
+  }
+}
+
+async function fetchCityHourly(cityKey: string, force = false): Promise<HourlyForecastPoint[]> {
+  const meta = LOCATION_BY_KEY.get(cityKey);
+  if (!meta) return [];
+
+  const cacheMap = getHourlyCacheMap();
+  const cached = cacheMap.get(cityKey);
+  if (!force && cached && Date.now() - cached.fetchedAt < FORECAST_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const inFlightMap = getHourlyInFlightMap();
+  const existing = inFlightMap.get(cityKey);
+  if (!force && existing) {
+    return existing;
+  }
+
+  const run = (async (): Promise<HourlyForecastPoint[]> => {
+    try {
+      const raw = await fetchJsonWithRetry<OpenMeteoForecastItem>(
+        buildHourlyUrl(meta),
+        `hourly-${cityKey}`,
+      );
+      const fallbackSun = globalForForecast.__dwiSummaryForecastCacheV2?.data.sunByKey.get(cityKey);
+      const hourly = parseHourlyItem(raw, fallbackSun);
+      cacheMap.set(cityKey, { fetchedAt: Date.now(), data: hourly });
+      return hourly;
+    } catch (err) {
+      if (cached) return cached.data;
+      throw err;
+    }
+  })();
+
+  inFlightMap.set(cityKey, run);
+  try {
+    return await run;
+  } finally {
+    if (inFlightMap.get(cityKey) === run) {
+      inFlightMap.delete(cityKey);
+    }
+  }
 }
 
 export async function getForecastMapPayload(force = false): Promise<ForecastMapPayload> {
-  const [bundle, radar] = await Promise.all([
-    fetchForecastBundle(force),
+  const [summary, dakarHourly, radar] = await Promise.all([
+    fetchSummaryBundle(force),
+    fetchCityHourly("dakar", force).catch(() => [] as HourlyForecastPoint[]),
     fetchRadarMetadata(force),
   ]);
   return {
-    fetchedAt: bundle.fetchedAt,
-    cities: bundle.cities,
+    fetchedAt: summary.fetchedAt,
+    cities: summary.cities,
     initialHourly: {
       cityKey: "dakar",
-      hourly: bundle.hourlyByKey.get("dakar") ?? [],
+      hourly: dakarHourly,
     },
     radar,
     moon: computeMoonPhase(),
   };
 }
 
-export async function getCityHourlyForecast(cityKey: string): Promise<HourlyForecastPoint[] | null> {
-  const bundle = await fetchForecastBundle(false);
-  return bundle.hourlyByKey.get(cityKey) ?? null;
+export async function getCityHourlyForecast(cityKey: string, force = false): Promise<HourlyForecastPoint[] | null> {
+  if (!LOCATION_BY_KEY.has(cityKey)) return null;
+  return fetchCityHourly(cityKey, force);
 }

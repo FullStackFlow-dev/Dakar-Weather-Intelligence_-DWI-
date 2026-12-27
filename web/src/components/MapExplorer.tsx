@@ -355,7 +355,7 @@ export function MapExplorer() {
       if (!fcRes.ok) throw new Error();
       const json = (await fcRes.json()) as ForecastMapPayload;
       setPayload(json);
-      if (json.initialHourly?.cityKey) {
+      if (json.initialHourly?.cityKey && json.initialHourly.hourly.length > 0) {
         setHourlyCache((prev) => ({
           ...prev,
           [json.initialHourly.cityKey]: json.initialHourly.hourly,
@@ -442,9 +442,17 @@ export function MapExplorer() {
   return (
     <div className="forecast-map-page">
       {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
+        <div className="notice" role="alert">
+          <span>{error}</span>{" "}
+          <button
+            type="button"
+            className="action-button"
+            onClick={() => void loadPayload(true)}
+            disabled={loading}
+          >
+            {loading ? "Chargement…" : "Réessayer"}
+          </button>
+        </div>
       )}
 
       {/* 1. Selected city Hero Card (NO "Lieu à l'étranger" search field!) */}
