@@ -1,6 +1,7 @@
 import { DataUnavailable } from "@/components/DataUnavailable";
 import { StatusBadge } from "@/components/Badges";
 import { PageHeader } from "@/components/PageHeader";
+import { PageRefreshButton } from "@/components/PageRefreshButton";
 import { getDailyForecast } from "@/lib/analytics";
 import { getDashboard } from "@/lib/api";
 import { getEngineLocations } from "@/lib/dwi-engine";
@@ -67,6 +68,7 @@ export default async function AnalysesPage() {
         title="Weather Comfort & Microclimate Intelligence"
         subtitle="Variations météo qui influencent le confort quotidien des habitants de Dakar"
         isDemo={d.isDemo}
+        actions={<PageRefreshButton pageLabel="Analyses" />}
       />
       <section className="card insight" aria-label="Analyse générée">
         <h3>{i.title}</h3>
@@ -78,9 +80,9 @@ export default async function AnalysesPage() {
           <dd>{i.recommendation}</dd>
         </dl>
       </section>
-      <section className="grid-3" aria-label="Indicateurs de confort">
+      <section className="grid-3 comfort-grid" aria-label="Indicateurs de confort">
         {d.comfortIndicators.map((ind) => (
-          <article key={ind.code} className="card">
+          <article key={ind.code} className="card comfort-card">
             <div className="row">
               <h2>{ind.name}</h2>
               <StatusBadge status={ind.status} />
@@ -88,6 +90,28 @@ export default async function AnalysesPage() {
             <div className="ind-value">{ind.value}</div>
             <p className="muted small">{ind.description}</p>
             <p className="small">{ind.detail}</p>
+            {ind.metrics && ind.metrics.length > 0 && (
+              <dl className="comfort-metrics">
+                {ind.metrics.map((m) => (
+                  <div key={m.label}>
+                    <dt>{m.label}</dt>
+                    <dd>{m.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {(ind.method || ind.variables || ind.source || ind.referencePeriod || ind.limits) && (
+              <details className="comfort-details">
+                <summary>Méthode, source et limites</summary>
+                <dl className="comfort-meta-list small">
+                  {ind.method && <div><dt>Méthode</dt><dd>{ind.method}</dd></div>}
+                  {ind.variables && <div><dt>Variables</dt><dd>{ind.variables}</dd></div>}
+                  {ind.source && <div><dt>Source</dt><dd>{ind.source}</dd></div>}
+                  {ind.referencePeriod && <div><dt>Période de réf.</dt><dd>{ind.referencePeriod}</dd></div>}
+                  {ind.limits && <div><dt>Limites</dt><dd>{ind.limits}</dd></div>}
+                </dl>
+              </details>
+            )}
           </article>
         ))}
       </section>

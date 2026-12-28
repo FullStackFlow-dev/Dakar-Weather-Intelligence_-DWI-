@@ -170,7 +170,9 @@ export function buildDakarVigilanceReportForDay(
   const minVal = selectedDay?.minC ?? dailyExtra?.minC ?? null;
   const maxVal = selectedDay?.maxC ?? dailyExtra?.maxC ?? null;
   const weekMin = forecast.length ? Math.min(...forecast.map((d) => d.minC)) : null;
-  const dropMatch = coolingInd?.detail.match(/baisse de ([\d,]+) °C/);
+  const dropMatch =
+    coolingInd?.detail.match(/Inter-nuits : baisse de ([\d,]+) °C/) ??
+    coolingInd?.detail.match(/baisse de ([\d,]+) °C/);
   const dropC = dropMatch ? Number(dropMatch[1].replace(",", ".")) : null;
   const metarTempList = metarStations
     .map((s) => s.temperatureC)

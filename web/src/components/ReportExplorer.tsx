@@ -35,11 +35,18 @@ export function ReportExplorer() {
   const [exportStatus, setExportStatus] = useState("");
   const [exportingJson, setExportingJson] = useState(false);
 
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    const onUpdated = () => setRefreshNonce((n) => n + 1);
+    window.addEventListener("dwi:updated", onUpdated);
+    return () => window.removeEventListener("dwi:updated", onUpdated);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     setMessage("Chargement…");
     setExportStatus("");
-    setRows([]);
     fetch(`/api/dwi/history?location=${zone}&limit=100`, { signal: controller.signal, cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw new Error();
@@ -53,7 +60,7 @@ export function ReportExplorer() {
         if (!controller.signal.aborted) setMessage("Rapport indisponible.");
       });
     return () => controller.abort();
-  }, [zone]);
+  }, [zone, refreshNonce]);
 
   const temperatures = rows.flatMap((r) => (r.temperatureC === null ? [] : [r.temperatureC]));
   const humidities = rows.flatMap((r) => (r.humidityPct === null ? [] : [r.humidityPct]));

@@ -1,6 +1,7 @@
 import { DataUnavailable } from "@/components/DataUnavailable";
 import { LineChart } from "@/components/Charts";
 import { PageHeader } from "@/components/PageHeader";
+import { PageRefreshButton } from "@/components/PageRefreshButton";
 import { WeatherIcon } from "@/components/WeatherIcon";
 import { getDashboard } from "@/lib/api";
 import { getForecastVerification } from "@/lib/dwi-engine";
@@ -81,35 +82,42 @@ export default async function PrevisionsPage() {
 
   return (
     <>
-      <PageHeader title="Prévisions" subtitle="24 heures, 7 jours et vérification face aux observations" isDemo={d.isDemo} />
+      <PageHeader
+        title="Prévisions"
+        subtitle="24 heures, 7 jours et vérification face aux observations"
+        isDemo={d.isDemo}
+        actions={<PageRefreshButton pageLabel="Prévisions" />}
+      />
       <section className="card">
         <h2>7 prochains jours</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Jour</th>
-              <th>Conditions</th>
-              <th>Max</th>
-              <th>Min</th>
-              <th>Pluie</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.forecast.map((f, idx) => (
-              <tr key={`${f.label}-${idx}`}>
-                <td>{f.label}</td>
-                <td>
-                  <span className="row" style={{ justifyContent: "flex-start" }}>
-                    <WeatherIcon condition={f.condition} size={24} /> {CONDITION_LABEL[f.condition]}
-                  </span>
-                </td>
-                <td>{f.maxC} °C</td>
-                <td>{f.minC} °C</td>
-                <td>{f.rainMm} mm</td>
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Jour</th>
+                <th>Conditions</th>
+                <th>Max</th>
+                <th>Min</th>
+                <th>Pluie</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {d.forecast.map((f, idx) => (
+                <tr key={`${f.label}-${idx}`}>
+                  <td>{f.label}</td>
+                  <td>
+                    <span className="row" style={{ justifyContent: "flex-start" }}>
+                      <WeatherIcon condition={f.condition} size={24} /> {CONDITION_LABEL[f.condition]}
+                    </span>
+                  </td>
+                  <td>{f.maxC} °C</td>
+                  <td>{f.minC} °C</td>
+                  <td>{f.rainMm} mm</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
       <section className="card">
         <h2>Température prévue sur 24 h</h2>

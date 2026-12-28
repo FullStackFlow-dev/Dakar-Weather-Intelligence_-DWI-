@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { classifyEaqi, type AirQualityPayload } from "@/lib/air-quality";
+import { useElementWidth } from "@/lib/useElementWidth";
 
 type AqSeriesKey = "europeanAqi" | "pm25" | "pm10" | "dust";
 
@@ -44,6 +45,7 @@ export function AirQualitySection() {
   const [seriesKey, setSeriesKey] = useState<AqSeriesKey>("pm25");
   const [showPollutants, setShowPollutants] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [chartWrapRef, chartWrapWidth] = useElementWidth<HTMLDivElement>();
 
   const load = useCallback(async (force = false) => {
     setLoading(true);
@@ -85,11 +87,12 @@ export function AirQualitySection() {
 
   const validVals = chartPoints.flatMap((p) => (p.value === null ? [] : [p.value]));
   const maxVal = validVals.length ? Math.max(10, Math.ceil(Math.max(...validVals) * 1.15)) : 100;
-  const svgW = 720;
-  const svgH = 165;
+  const svgW = chartWrapWidth > 0 ? Math.max(260, Math.round(chartWrapWidth)) : 720;
+  const svgH = Math.round(Math.max(168, Math.min(220, svgW * 0.25)));
+  const tickStep = svgW < 420 ? 12 : svgW < 680 ? 8 : 6;
   const padL = 42;
   const padR = 14;
-  const padT = 16;
+  const padT = 18;
   const padB = 28;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
@@ -255,13 +258,16 @@ export function AirQualitySection() {
                 </div>
               </div>
 
-              <svg
-                viewBox={`0 0 ${svgW} ${svgH}`}
-                className="chart cmp-svg"
-                role="group"
-                aria-label={`Évolution horaire ${activeSeries.label} à Dakar`}
-                onMouseLeave={() => setHoveredIdx(null)}
-              >
+              <div ref={chartWrapRef} className="aq-chart-canvas">
+                <svg
+                  width={svgW}
+                  height={svgH}
+                  viewBox={`0 0 ${svgW} ${svgH}`}
+                  className="chart chart-fluid"
+                  role="group"
+                  aria-label={`Évolution horaire ${activeSeries.label} à Dakar`}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                >
                 {Array.from({ length: 4 }, (_, i) => (maxVal * i) / 3).map((tick) => (
                   <g key={tick}>
                     <line x1={padL} x2={svgW - padR} y1={yOf(tick)} y2={yOf(tick)} className="chart-grid" />
@@ -308,14 +314,15 @@ export function AirQualitySection() {
                     {hoveredIdx === i && pt.value !== null && (
                       <circle cx={xOf(i)} cy={yOf(pt.value)} r="4.5" fill="#fff" stroke={activeSeries.color} strokeWidth="2" />
                     )}
-                    {i % 6 === 0 && (
+                    {i % tickStep === 0 && (
                       <text x={xOf(i)} y={svgH - 8} textAnchor="middle" className="chart-tick">
                         {fmtTimeDakar(pt.time)}
                       </text>
                     )}
                   </g>
                 ))}
-              </svg>
+                </svg>
+              </div>
             </div>
           )}
 

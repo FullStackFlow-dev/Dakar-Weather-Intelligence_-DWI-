@@ -37,14 +37,26 @@ export interface HourlyPoint {
 }
 
 export type FeatureStatus = "implemented" | "planned";
+export type ComfortStatus = "available" | "insufficient_data" | "unavailable" | "error";
+
+export interface ComfortMetric {
+  label: string;
+  value: string;
+}
 
 export interface ComfortIndicator {
   code: string;
   name: string;
   description: string;
-  status: FeatureStatus;
+  status: FeatureStatus | ComfortStatus;
   value: string;
   detail: string;
+  method?: string;
+  variables?: string;
+  source?: string;
+  referencePeriod?: string;
+  limits?: string;
+  metrics?: ComfortMetric[];
 }
 
 export interface ComfortInsight {

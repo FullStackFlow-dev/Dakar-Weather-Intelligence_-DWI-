@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/Badges";
 import { DashboardInteractiveSection } from "@/components/DashboardInteractiveSection";
 import { MapView } from "@/components/MapView";
 import { PageHeader } from "@/components/PageHeader";
+import { PageRefreshButton } from "@/components/PageRefreshButton";
 import { WeatherIcon } from "@/components/WeatherIcon";
 import { getDashboard } from "@/lib/api";
 import { getForecastMapPayload } from "@/lib/senegal-forecast";
@@ -85,7 +86,12 @@ export default async function DashboardPage() {
 
   return (
     <>
-      <PageHeader title="Tableau de bord – Dakar" subtitle={subtitle} isDemo={d.isDemo} />
+      <PageHeader
+        title="Tableau de bord – Dakar"
+        subtitle={subtitle}
+        isDemo={d.isDemo}
+        actions={<PageRefreshButton pageLabel="Tableau de bord" />}
+      />
 
       <section className="grid-top">
         <article className="card current" aria-label="Conditions actuelles">
@@ -207,6 +213,13 @@ export default async function DashboardPage() {
               </div>
               <div className="ind-value">{i.value}</div>
               <p className="muted small">{i.detail}</p>
+              {(i.source || i.referencePeriod) && (
+                <p className="ind-meta muted small">
+                  {i.source ? `Source : ${i.source}` : ""}
+                  {i.source && i.referencePeriod ? " · " : ""}
+                  {i.referencePeriod ? `Réf. : ${i.referencePeriod}` : ""}
+                </p>
+              )}
             </li>
           ))}
         </ul>

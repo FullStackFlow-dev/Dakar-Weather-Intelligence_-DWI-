@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { CitySummaryForecast } from "@/lib/senegal-forecast";
 import { GlyphIcon } from "./ForecastWeatherIcons";
+import { useElementWidth } from "@/lib/useElementWidth";
 
 const COMPARISON_CITY_KEYS = [
   "dakar",
@@ -140,6 +141,7 @@ export function CityComparisonSection({
   const [metricKey, setMetricKey] = useState<MetricKey>("temp");
   const [selectedKey, setSelectedKey] = useState<string>("thies");
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [chartCanvasRef, chartCanvasWidth] = useElementWidth<HTMLDivElement>();
 
   const comparedCities = useMemo(() => {
     const byKey = new Map(cities.map((c) => [c.key, c]));
@@ -173,12 +175,12 @@ export function CityComparisonSection({
     ? Math.max(chartMin + 1, Math.ceil(Math.max(...numericValues) * 1.12))
     : 10;
 
-  const svgW = 760;
-  const svgH = 210;
+  const svgW = chartCanvasWidth > 0 ? Math.max(320, Math.round(chartCanvasWidth)) : 700;
+  const svgH = Math.round(Math.max(215, Math.min(285, svgW * 0.42)));
   const padL = 44;
   const padR = 16;
-  const padT = 24;
-  const padB = 42;
+  const padT = 26;
+  const padB = 38;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
   const yOf = (v: number) => padT + plotH - ((v - chartMin) / Math.max(1, chartMax - chartMin)) * plotH;
@@ -384,105 +386,113 @@ export function CityComparisonSection({
             </span>
           </div>
 
-          {!numericValues.length ? (
-            <p className="notice">
-              Indicateur « {activeMetric.label} » indisponible pour la date sélectionnée ({periodLabel}).
-            </p>
-          ) : (
-            <svg
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              className="chart cmp-svg"
-              role="group"
-              aria-label={`Comparaison ${activeMetric.label} entre Dakar et 7 villes du Sénégal`}
-              onMouseLeave={() => setHoveredKey(null)}
-            >
-              {Array.from({ length: 5 }, (_, i) => chartMin + ((chartMax - chartMin) * i) / 4).map((tick) => (
-                <g key={tick}>
-                  <line x1={padL} x2={svgW - padR} y1={yOf(tick)} y2={yOf(tick)} className="chart-grid" />
-                  <text x={padL - 6} y={yOf(tick) + 3} textAnchor="end" className="chart-tick">
-                    {Number(tick.toFixed(activeMetric.digits === 0 ? 0 : 1))}
-                  </text>
-                </g>
-              ))}
-
-              {dakarRefVal !== null && (
-                <line
-                  x1={padL}
-                  x2={svgW - padR}
-                  y1={yOf(dakarRefVal)}
-                  y2={yOf(dakarRefVal)}
-                  stroke="#19c3ff"
-                  strokeWidth="1.5"
-                  strokeDasharray="5 4"
-                />
-              )}
-
-              {chartData.map((row, idx) => {
-                const slotW = plotW / Math.max(1, chartData.length);
-                const cx = padL + (idx + 0.5) * slotW;
-                const barW = Math.min(48, slotW * 0.56);
-                const isRef = row.city.key === "dakar";
-                const isSelected = activeCity?.key === row.city.key;
-                const valY = row.value !== null ? yOf(row.value) : padT + plotH;
-                const barH = Math.max(2, padT + plotH - valY);
-                const fill = isRef
-                  ? "#19c3ff"
-                  : isSelected
-                    ? "#3f8cff"
-                    : row.delta !== null && row.delta > 0 && (metricKey === "temp" || metricKey === "feels" || metricKey === "max" || metricKey === "uv")
-                      ? "#f97316"
-                      : row.delta !== null && row.delta < 0 && (metricKey === "temp" || metricKey === "feels" || metricKey === "max")
-                        ? "#38bdf8"
-                        : "#4b6fa8";
-
-                return (
-                  <g
-                    key={row.city.key}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`${row.city.name} : ${fmtVal(row.value, activeMetric.unit, activeMetric.digits)}`}
-                    onMouseEnter={() => setHoveredKey(row.city.key)}
-                    onFocus={() => setHoveredKey(row.city.key)}
-                    onClick={() => setSelectedKey(row.city.key)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setSelectedKey(row.city.key);
-                      }
-                    }}
-                    style={{ cursor: "pointer" }}
-                  >
-                    {row.value !== null && (
-                      <>
-                        <rect
-                          x={cx - barW / 2}
-                          y={valY}
-                          width={barW}
-                          height={barH}
-                          rx="5"
-                          fill={fill}
-                          stroke={isSelected || hoveredKey === row.city.key ? "#ffffff" : "none"}
-                          strokeWidth={isSelected || hoveredKey === row.city.key ? 1.5 : 0}
-                          opacity={hoveredKey && hoveredKey !== row.city.key && !isRef ? 0.6 : 0.94}
-                        />
-                        <text x={cx} y={valY - 6} textAnchor="middle" className="cmp-bar-val">
-                          {row.value.toFixed(activeMetric.digits).replace(".", ",")}
-                        </text>
-                      </>
-                    )}
-                    <text
-                      x={cx}
-                      y={svgH - 18}
-                      textAnchor="middle"
-                      className={isSelected || isRef ? "chart-tick chart-tick-active" : "chart-tick"}
-                    >
-                      {row.city.name.length > 10 ? `${row.city.name.slice(0, 9)}.` : row.city.name}
+          <div ref={chartCanvasRef} className="cmp-chart-canvas">
+            {!numericValues.length ? (
+              <p className="notice">
+                Indicateur « {activeMetric.label} » indisponible pour la date sélectionnée ({periodLabel}).
+              </p>
+            ) : (
+              <svg
+                width={svgW}
+                height={svgH}
+                viewBox={`0 0 ${svgW} ${svgH}`}
+                className="chart cmp-svg"
+                role="group"
+                aria-label={`Comparaison ${activeMetric.label} entre Dakar et 7 villes du Sénégal`}
+                onMouseLeave={() => setHoveredKey(null)}
+              >
+                {Array.from({ length: 5 }, (_, i) => chartMin + ((chartMax - chartMin) * i) / 4).map((tick) => (
+                  <g key={tick}>
+                    <line x1={padL} x2={svgW - padR} y1={yOf(tick)} y2={yOf(tick)} className="chart-grid" />
+                    <text x={padL - 6} y={yOf(tick) + 3} textAnchor="end" className="chart-tick">
+                      {Number(tick.toFixed(activeMetric.digits === 0 ? 0 : 1))}
                     </text>
                   </g>
-                );
-              })}
-            </svg>
-          )}
+                ))}
+
+                {dakarRefVal !== null && (
+                  <line
+                    x1={padL}
+                    x2={svgW - padR}
+                    y1={yOf(dakarRefVal)}
+                    y2={yOf(dakarRefVal)}
+                    stroke="#19c3ff"
+                    strokeWidth="1.5"
+                    strokeDasharray="5 4"
+                  />
+                )}
+
+                {chartData.map((row, idx) => {
+                  const slotW = plotW / Math.max(1, chartData.length);
+                  const cx = padL + (idx + 0.5) * slotW;
+                  const barW = Math.min(48, slotW * 0.56);
+                  const isRef = row.city.key === "dakar";
+                  const isSelected = activeCity?.key === row.city.key;
+                  const valY = row.value !== null ? yOf(row.value) : padT + plotH;
+                  const barH = Math.max(2, padT + plotH - valY);
+                  const fill = isRef
+                    ? "#19c3ff"
+                    : isSelected
+                      ? "#3f8cff"
+                      : row.delta !== null && row.delta > 0 && (metricKey === "temp" || metricKey === "feels" || metricKey === "max" || metricKey === "uv")
+                        ? "#f97316"
+                        : row.delta !== null && row.delta < 0 && (metricKey === "temp" || metricKey === "feels" || metricKey === "max")
+                          ? "#38bdf8"
+                          : "#4b6fa8";
+
+                  return (
+                    <g
+                      key={row.city.key}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`${row.city.name} : ${fmtVal(row.value, activeMetric.unit, activeMetric.digits)}`}
+                      onMouseEnter={() => setHoveredKey(row.city.key)}
+                      onFocus={() => setHoveredKey(row.city.key)}
+                      onClick={() => setSelectedKey(row.city.key)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedKey(row.city.key);
+                        }
+                      }}
+                      style={{ cursor: "pointer" }}
+                    >
+                      {row.value !== null && (
+                        <>
+                          <rect
+                            x={cx - barW / 2}
+                            y={valY}
+                            width={barW}
+                            height={barH}
+                            rx="5"
+                            fill={fill}
+                            stroke={isSelected || hoveredKey === row.city.key ? "var(--text)" : "none"}
+                            strokeWidth={isSelected || hoveredKey === row.city.key ? 1.5 : 0}
+                            opacity={hoveredKey && hoveredKey !== row.city.key && !isRef ? 0.6 : 0.94}
+                          />
+                          <text x={cx} y={valY - 6} textAnchor="middle" className="cmp-bar-val">
+                            {row.value.toFixed(activeMetric.digits).replace(".", ",")}
+                          </text>
+                        </>
+                      )}
+                      <text
+                        x={cx}
+                        y={svgH - 12}
+                        textAnchor="middle"
+                        className={isSelected || isRef ? "chart-tick chart-tick-active" : "chart-tick"}
+                      >
+                        {svgW >= 680
+                          ? row.city.name
+                          : svgW >= 460
+                            ? (row.city.name.length > 10 ? `${row.city.name.slice(0, 9)}.` : row.city.name)
+                            : row.city.name.slice(0, 5)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
+          </div>
         </div>
 
         {activeCity && (
@@ -505,34 +515,36 @@ export function CityComparisonSection({
               </button>
             </div>
 
-            <table className="table cmp-table">
-              <thead>
-                <tr>
-                  <th>Indicateur</th>
-                  <th>Dakar</th>
-                  <th>{activeCity.name}</th>
-                  <th>Écart</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparisonRows.map((row) => (
-                  <tr key={row.key}>
-                    <td>{row.label}</td>
-                    <td>{row.dakarVal}</td>
-                    <td>{row.cityVal}</td>
-                    <td>
-                      {activeCity.key === "dakar" ? (
-                        <span className="muted">—</span>
-                      ) : (
-                        <span className={`cmp-delta ${deltaToneClass(row.delta, row.key)}`}>
-                          {fmtDelta(row.delta, row.unit, row.digits)}
-                        </span>
-                      )}
-                    </td>
+            <div className="table-scroll">
+              <table className="table cmp-table">
+                <thead>
+                  <tr>
+                    <th>Indicateur</th>
+                    <th>Dakar</th>
+                    <th>{activeCity.name}</th>
+                    <th>Écart</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {comparisonRows.map((row) => (
+                    <tr key={row.key}>
+                      <td>{row.label}</td>
+                      <td>{row.dakarVal}</td>
+                      <td>{row.cityVal}</td>
+                      <td>
+                        {activeCity.key === "dakar" ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <span className={`cmp-delta ${deltaToneClass(row.delta, row.key)}`}>
+                            {fmtDelta(row.delta, row.unit, row.digits)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

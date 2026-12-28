@@ -290,8 +290,23 @@ export default function LocationMap({
         if (!disposed) setFailed(true);
       });
 
+    let resizeRaf: number | null = null;
+    const ro =
+      typeof ResizeObserver !== "undefined" && container.current
+        ? new ResizeObserver(() => {
+            if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+            resizeRaf = window.requestAnimationFrame(() => {
+              map?.resize();
+              bumpView();
+            });
+          })
+        : null;
+    if (ro && container.current) ro.observe(container.current);
+
     return () => {
       disposed = true;
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+      ro?.disconnect();
       cityMarkers.current.forEach((m) => m.remove());
       cityMarkers.current = [];
       stationMarkers.current.forEach((m) => m.remove());

@@ -17,6 +17,8 @@ import {
   type MetarStation,
   type ModelMetarComparison,
 } from "./stations";
+import { getDakarClimatologyNormal, type ClimatologyNormal } from "./climatology";
+import { computeComfortAssessment, compassFr as sharedCompassFr, kmhToMs } from "./comfort-engine";
 
 export interface DwiLocation {
   key: string;
@@ -50,27 +52,8 @@ const MAX_HISTORY_PER_LOCATION = 500;
 const FORECAST_DAYS = 7;
 
 const DAY_LABELS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."];
-const COMPASS_FR = [
-  "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-  "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO",
-];
 
-// Seuils provisoires (app/intelligence/comfort/thresholds.py & weather/alert_thresholds.py).
-const COMFORT_THRESHOLDS = {
-  nightStartHour: 0,
-  defaultSunriseHour: 7.0,
-  minObsPerNight: 4,
-  minCoolingNights: 3,
-  minTotalDropC: 1.0,
-  windRiseRatio: 1.2,
-  seaBreezeRatio: 1.2,
-  comfortMinAtC: 22.0,
-  comfortMaxAtC: 28.0,
-  seasonalTempDeltaC: 0.8,
-  seasonalHumidityDeltaPct: 5.0,
-  anomalyZNotable: 1.5,
-  anomalyZStrong: 2.5,
-};
+// Seuils d'alerte locaux (les seuils de confort vivent désormais dans lib/comfort-engine.ts).
 
 const ALERT_THRESHOLDS = {
   rainWatchMm: 5.0,
@@ -166,19 +149,6 @@ function fr(value: number, digits = 1): string {
   return value.toFixed(digits).replace(".", ",");
 }
 
-function nightsLabel(n: number): string {
-  return n <= 1 ? `${n} nuit` : `${n} nuits`;
-}
-
-function kmhToMs(speedKmh: number): number {
-  return speedKmh / 3.6;
-}
-
-function apparentTemperature(tempC: number, rhPct: number, windMs: number): number {
-  const e = (rhPct / 100) * 6.105 * Math.exp((17.27 * tempC) / (237.7 + tempC));
-  return tempC + 0.33 * e - 0.7 * windMs - 4.0;
-}
-
 function conditionFromWmo(code: number): ConditionCode {
   if (code === 0 || code === 1) return "sunny";
   if (code === 2) return "partly";
@@ -188,8 +158,7 @@ function conditionFromWmo(code: number): ConditionCode {
 }
 
 function compassFr(degrees: number): string {
-  const normalized = ((degrees % 360) + 360) % 360;
-  return COMPASS_FR[Math.round(normalized / 22.5) % 16];
+  return sharedCompassFr(degrees);
 }
 
 function requireNumber(value: unknown, name: string): number {
@@ -204,12 +173,6 @@ function dayLabelFromIsoDate(isoDate: string): string {
   const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   // Convert JS Sunday=0..Saturday=6 to Python Monday=0..Sunday=6.
   return DAY_LABELS[(utcDay + 6) % 7];
-}
-
-function previousIsoDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d - 1));
-  return dt.toISOString().slice(0, 10);
 }
 
 function splitIsoLocal(iso: string): { date: string; hour: number; minute: number } {
@@ -258,6 +221,8 @@ function buildForecast(daily: OpenMeteoPayload["daily"], todayDate: string): { i
 interface DashboardBuildContext {
   stations?: MetarStation[];
   comparisons?: ModelMetarComparison[];
+  climatology?: ClimatologyNormal | null;
+  sourceName?: string;
 }
 
 export function buildDashboardFromPayload(
@@ -283,10 +248,6 @@ export function buildDashboardFromPayload(
   const hWinds = raw.hourly?.wind_speed_10m ?? [];
 
   const hourly: HourlyPoint[] = [];
-  const nightTemps = new Map<string, number[]>();
-  const nightWindsMs = new Map<string, number[]>();
-  const nowHourFloat = nowParts.hour + nowParts.minute / 60;
-
   for (let i = 0; i < hTimes.length; i++) {
     const tStr = hTimes[i];
     const tVal = hTemps[i];
@@ -300,90 +261,11 @@ export function buildDashboardFromPayload(
         windKmh: Math.round(wVal),
       });
     }
-
-    // Only observed hours (<= current.time), and skip incomplete current night before sunrise.
-    if (tStr <= cur.time) {
-      const hourFloat = parts.hour + parts.minute / 60;
-      const skipTodayNight =
-        nowHourFloat < COMFORT_THRESHOLDS.defaultSunriseHour && parts.date === nowParts.date;
-      if (
-        !skipTodayNight &&
-        hourFloat >= COMFORT_THRESHOLDS.nightStartHour &&
-        hourFloat < COMFORT_THRESHOLDS.defaultSunriseHour
-      ) {
-        if (typeof tVal === "number" && !Number.isNaN(tVal)) {
-          const list = nightTemps.get(parts.date) ?? [];
-          list.push(tVal);
-          nightTemps.set(parts.date, list);
-        }
-        if (typeof wVal === "number" && !Number.isNaN(wVal)) {
-          const list = nightWindsMs.get(parts.date) ?? [];
-          list.push(kmhToMs(wVal));
-          nightWindsMs.set(parts.date, list);
-        }
-      }
-    }
   }
-
-  const nightDates = Array.from(nightTemps.keys()).sort();
-  const nightlyMin = new Map<string, number | null>();
-  const nightlyWind = new Map<string, number | null>();
-  for (const d of nightDates) {
-    const ts = nightTemps.get(d) ?? [];
-    nightlyMin.set(d, ts.length >= COMFORT_THRESHOLDS.minObsPerNight ? Math.min(...ts) : null);
-    const ws = nightWindsMs.get(d) ?? [];
-    nightlyWind.set(
-      d,
-      ws.length >= COMFORT_THRESHOLDS.minObsPerNight
-        ? ws.reduce((a, b) => a + b, 0) / ws.length
-        : null,
-    );
-  }
-
-  let run = 0;
-  let totalDrop = 0;
-  let latestMin: number | null = null;
-  let prevMinVal: number | null = null;
-  let windRising: boolean | null = null;
-
-  if (nightDates.length > 0) {
-    let idx = nightDates.length - 1;
-    latestMin = nightlyMin.get(nightDates[idx]) ?? null;
-    if (idx >= 1) {
-      prevMinVal = nightlyMin.get(nightDates[idx - 1]) ?? null;
-    }
-    while (idx >= 1) {
-      const curDate = nightDates[idx];
-      const prevDate = nightDates[idx - 1];
-      const curMin = nightlyMin.get(curDate);
-      const prevMin = nightlyMin.get(prevDate);
-      if (curMin == null || prevMin == null) break;
-      if (previousIsoDate(curDate) !== prevDate) break;
-      if (!(curMin < prevMin)) break;
-      run += 1;
-      idx -= 1;
-    }
-    if (run > 0) {
-      const startDate = nightDates[idx];
-      const endDate = nightDates[nightDates.length - 1];
-      const startMin = nightlyMin.get(startDate);
-      const endMin = nightlyMin.get(endDate);
-      if (startMin != null && endMin != null) totalDrop = startMin - endMin;
-      const wStart = nightlyWind.get(startDate);
-      const wEnd = nightlyWind.get(endDate);
-      if (wStart != null && wEnd != null) {
-        windRising = wEnd > wStart && wEnd >= wStart * COMFORT_THRESHOLDS.windRiseRatio;
-      }
-    }
-  }
-
-  const detected =
-    run >= COMFORT_THRESHOLDS.minCoolingNights && totalDrop >= COMFORT_THRESHOLDS.minTotalDropC;
 
   const metarStations = context?.stations ?? [];
   const metarComparisons = context?.comparisons ?? [];
   const metarDiagnostic = summarizeModelMetarComparisons(metarStations, metarComparisons);
-  const gooyStation = metarStations.find((s) => s.icaoId === "GOOY");
   const metarSummarySuffix = metarDiagnostic.coastalInlandNote
     ? ` Observations réelles (METAR) : ${metarDiagnostic.coastalInlandNote}`
     : "";
@@ -391,270 +273,42 @@ export function buildDashboardFromPayload(
     ? ` Écart modèle / réel relevé — ${metarDiagnostic.modelBiasNotes.join(" ")}`
     : "";
 
-  const insight =
-    latestMin === null
+  const comfort = computeComfortAssessment({
+    currentTimeIso: cur.time,
+    tempC: temp,
+    humidityPct: humidity,
+    windKmh: wind,
+    windDirDeg: windDeg,
+    openMeteoFeelsLikeC: feels,
+    hourly: raw.hourly?.time
       ? {
-          title: "Données nocturnes insuffisantes",
-          summary: `Pas assez d'observations horaires pour évaluer les nuits récentes.${metarSummarySuffix}`,
-          impact: `Aucune conclusion possible sur le confort nocturne.${metarBiasImpact}`,
-          recommendation: "Attendre davantage de données avant d'interpréter les températures minimales.",
+          time: raw.hourly.time,
+          temperature_2m: raw.hourly.temperature_2m,
+          relative_humidity_2m: raw.hourly.relative_humidity_2m,
+          wind_speed_10m: raw.hourly.wind_speed_10m,
+          wind_direction_10m: raw.hourly.wind_direction_10m,
+          precipitation: raw.hourly.precipitation,
         }
-      : !detected
-        ? {
-            title: "Pas de changement de confort nocturne détecté",
-            summary:
-              `Les températures minimales nocturnes ne baissent pas progressivement sur ${COMFORT_THRESHOLDS.minCoolingNights} nuits consécutives ou plus (dernière minimale : ${fr(latestMin)} °C` +
-              (prevMinVal !== null ? ` vs ${fr(prevMinVal)} °C la veille` : "") +
-              `).${metarSummarySuffix}`,
-            impact: `Aucun impact de confort particulier lié à un refroidissement nocturne.${metarBiasImpact}`,
-            recommendation: metarDiagnostic.hasNotableBias
-              ? "Croiser la prévision Open-Meteo avec les stations réelles (GOOY / GOBD) avant de planifier une activité sensible."
-              : "Continuer à surveiller l'évolution des températures minimales.",
-          }
-        : {
-            title: "Changement de confort nocturne détecté à Dakar",
-            summary:
-              `Les températures minimales nocturnes ont baissé de ${fr(totalDrop)} °C en ${nightsLabel(run)} consécutives (dernière minimale : ${fr(latestMin)} °C).` +
-              (windRising
-                ? " Le vent nocturne est plus présent, ce qui pourrait accentuer la sensation de fraîcheur."
-                : "") +
-              metarSummarySuffix,
-            impact:
-              "Confort réduit avec un ventilateur en fonctionnement et conditions plus fraîches la nuit et au petit matin" +
-              (windRising ? ", surtout dans les espaces exposés au vent." : ".") +
-              metarBiasImpact,
-            recommendation: "Réduire la ventilation nocturne et surveiller l'évolution des températures minimales.",
-          };
-
-  const ownAt = apparentTemperature(temp, humidity, kmhToMs(wind));
-  const nightDelta = latestMin !== null && prevMinVal !== null ? latestMin - prevMinVal : null;
-  const coolingValue =
-    run > 0
-      ? nightsLabel(run)
-      : latestMin !== null
-        ? `${fr(latestMin)} °C`
-        : "—";
-  const coolingDetail =
-    run > 0
-      ? detected
-        ? `Minimale en baisse de ${fr(totalDrop)} °C sur ${nightsLabel(run)} consécutives (dernière : ${fr(latestMin ?? 0)} °C).`
-        : `Baisse sur ${nightsLabel(run)} seulement (−${fr(totalDrop)} °C, sous le seuil de ${COMFORT_THRESHOLDS.minCoolingNights} nuits / ${fr(COMFORT_THRESHOLDS.minTotalDropC)} °C).`
-      : latestMin !== null
-        ? nightDelta !== null
-          ? `Dernière minimale nocturne : ${fr(latestMin)} °C (${nightDelta > 0 ? "+" : nightDelta < 0 ? "−" : ""}${fr(Math.abs(nightDelta))} °C vs la veille).`
-          : `Dernière minimale nocturne : ${fr(latestMin)} °C (veille indisponible).`
-        : "Pas assez de relevés nocturnes complets.";
-
-  // Calculs supplémentaires à partir des séries horaires réelles Open-Meteo.
-  const hHumidities = raw.hourly?.relative_humidity_2m ?? [];
-  const morningWinds: number[] = [];
-  const afternoonWinds: number[] = [];
-  const todayApparentTemps: number[] = [];
-  const dailyObsTemps = new Map<string, number[]>();
-  const dailyObsHums = new Map<string, number[]>();
-
-  for (let i = 0; i < hTimes.length; i++) {
-    const tStr = hTimes[i];
-    const tVal = hTemps[i];
-    const rhVal = hHumidities[i];
-    const wVal = hWinds[i];
-    const parts = splitIsoLocal(tStr);
-
-    if (parts.date === nowParts.date) {
-      if (typeof wVal === "number" && Number.isFinite(wVal)) {
-        if (parts.hour >= 6 && parts.hour <= 11) morningWinds.push(wVal);
-        if (parts.hour >= 13 && parts.hour <= 19) afternoonWinds.push(wVal);
-      }
-      if (
-        typeof tVal === "number" &&
-        typeof rhVal === "number" &&
-        typeof wVal === "number" &&
-        Number.isFinite(tVal) &&
-        Number.isFinite(rhVal) &&
-        Number.isFinite(wVal)
-      ) {
-        todayApparentTemps.push(apparentTemperature(tVal, rhVal, kmhToMs(wVal)));
-      }
-    }
-
-    if (tStr <= cur.time) {
-      if (typeof tVal === "number" && Number.isFinite(tVal)) {
-        const list = dailyObsTemps.get(parts.date) ?? [];
-        list.push(tVal);
-        dailyObsTemps.set(parts.date, list);
-      }
-      if (typeof rhVal === "number" && Number.isFinite(rhVal)) {
-        const list = dailyObsHums.get(parts.date) ?? [];
-        list.push(rhVal);
-        dailyObsHums.set(parts.date, list);
-      }
-    }
-  }
-
-  // 1. Anomalie (z-score provisoire sur les jours observés disponibles dans la fenêtre 7 j).
-  const fullPastDays = Array.from(dailyObsTemps.entries())
-    .filter(([d, vals]) => d < nowParts.date && vals.length >= 12)
-    .sort(([a], [b]) => a.localeCompare(b));
-  const dailyMeans = fullPastDays.map(([, vals]) => vals.reduce((a, b) => a + b, 0) / vals.length);
-  const pastHums = fullPastDays.map(([d]) => {
-    const vals = dailyObsHums.get(d) ?? [];
-    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      : null,
+    daily: raw.daily ?? null,
+    stations: metarStations.map((s) => ({
+      icaoId: s.icaoId,
+      label: s.label,
+      observedAt: s.observedAt,
+      temperatureC: s.temperatureC,
+      humidityPct: s.humidityPct,
+      windKmh: s.windKmh,
+      windDirection: s.windDirection,
+    })),
+    climatology: context?.climatology ?? null,
+    sourceName: context?.sourceName ?? "Open-Meteo (modèle horaire)",
+    metarSummarySuffix,
+    metarBiasImpact,
+    hasNotableMetarBias: metarDiagnostic.hasNotableBias,
   });
 
-  let anomalyValue = "—";
-  let anomalyDetail = "Historique insuffisant pour calculer l'écart.";
-  if (dailyMeans.length >= 3) {
-    const mu = dailyMeans.reduce((a, b) => a + b, 0) / dailyMeans.length;
-    const variance =
-      dailyMeans.reduce((sum, v) => sum + (v - mu) ** 2, 0) / dailyMeans.length;
-    const sigma = Math.sqrt(variance);
-    if (sigma > 0.05) {
-      const z = (temp - mu) / sigma;
-      const sign = z > 0 ? "+" : z < 0 ? "−" : "";
-      anomalyValue = `${sign}${fr(Math.abs(z))} σ`;
-      const absZ = Math.abs(z);
-      const label =
-        absZ >= COMFORT_THRESHOLDS.anomalyZStrong
-          ? "écart marqué"
-          : absZ >= COMFORT_THRESHOLDS.anomalyZNotable
-            ? "écart notable"
-            : "dans la moyenne";
-      anomalyDetail = `Température actuelle vs moyenne ${dailyMeans.length} j (${fr(mu)} °C) : ${label}.`;
-    } else {
-      anomalyValue = "0,0 σ";
-      anomalyDetail = `Températures très stables sur ${dailyMeans.length} j (moy. ${fr(mu)} °C).`;
-    }
-  }
-
-  // 2. Vent de l'après-midi (brise maritime).
-  let seaBreezeValue = "—";
-  let seaBreezeDetail = "Données horaires insuffisantes pour comparer matin et après-midi.";
-  if (morningWinds.length && afternoonWinds.length) {
-    const amAvg = morningWinds.reduce((a, b) => a + b, 0) / morningWinds.length;
-    const pmAvg = afternoonWinds.reduce((a, b) => a + b, 0) / afternoonWinds.length;
-    const pmMax = Math.max(...afternoonWinds);
-    const delta = pmAvg - amAvg;
-    const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
-    seaBreezeValue = `${sign}${fr(Math.abs(delta), 0)} km/h`;
-    const reinforced = amAvg > 0 && pmAvg >= amAvg * COMFORT_THRESHOLDS.seaBreezeRatio;
-    seaBreezeDetail = reinforced
-      ? `Brise renforcée l'après-midi : ${fr(pmAvg, 0)} km/h moy. (pointe ${fr(pmMax, 0)} km/h) vs ${fr(amAvg, 0)} km/h le matin.`
-      : `Vent régulier : ${fr(pmAvg, 0)} km/h l'après-midi vs ${fr(amAvg, 0)} km/h le matin (pointe ${fr(pmMax, 0)} km/h).`;
-  }
-
-  // 3. Température de confort (heures ressenties fraîches / agréables / chaudes aujourd'hui).
-  let comfortValue = "—";
-  let comfortDetail = "Données horaires insuffisantes pour évaluer la journée.";
-  if (todayApparentTemps.length) {
-    const coolHours = todayApparentTemps.filter((v) => v < COMFORT_THRESHOLDS.comfortMinAtC).length;
-    const okHours = todayApparentTemps.filter(
-      (v) => v >= COMFORT_THRESHOLDS.comfortMinAtC && v <= COMFORT_THRESHOLDS.comfortMaxAtC,
-    ).length;
-    const warmHours = todayApparentTemps.filter((v) => v > COMFORT_THRESHOLDS.comfortMaxAtC).length;
-    const atMin = Math.min(...todayApparentTemps);
-    const atMax = Math.max(...todayApparentTemps);
-    comfortValue = `${okHours} h`;
-    comfortDetail = `Aujourd'hui : ${coolHours} h fraîches (< 22 °C), ${okHours} h confortables, ${warmHours} h chaudes (> 28 °C) · ressenti ${fr(atMin, 0)}–${fr(atMax, 0)} °C.`;
-  }
-
-  // 4. Transition saisonnière (tendance température et humidité sur les 7 derniers jours).
-  let seasonalValue = "—";
-  let seasonalDetail = "Historique insuffisant sur les 7 derniers jours.";
-  if (dailyMeans.length >= 6) {
-    const split = Math.floor(dailyMeans.length / 2);
-    const earlierTemp = dailyMeans.slice(0, split).reduce((a, b) => a + b, 0) / split;
-    const recentTemp =
-      dailyMeans.slice(split).reduce((a, b) => a + b, 0) / (dailyMeans.length - split);
-    const dTemp = recentTemp - earlierTemp;
-    const earlierHums = pastHums.slice(0, split).filter((v): v is number => v !== null);
-    const recentHums = pastHums.slice(split).filter((v): v is number => v !== null);
-    const dHum =
-      earlierHums.length && recentHums.length
-        ? recentHums.reduce((a, b) => a + b, 0) / recentHums.length -
-          earlierHums.reduce((a, b) => a + b, 0) / earlierHums.length
-        : null;
-    const sign = dTemp > 0 ? "+" : dTemp < 0 ? "−" : "";
-    seasonalValue = `${sign}${fr(Math.abs(dTemp))} °C`;
-    const humNote =
-      dHum !== null
-        ? `, humidité ${dHum > 0 ? "+" : dHum < 0 ? "−" : ""}${fr(Math.abs(dHum), 0)} %`
-        : "";
-    const trend =
-      dTemp <= -COMFORT_THRESHOLDS.seasonalTempDeltaC &&
-      (dHum === null || dHum <= -COMFORT_THRESHOLDS.seasonalHumidityDeltaPct)
-        ? "Vers des conditions plus fraîches et plus sèches."
-        : dTemp <= -COMFORT_THRESHOLDS.seasonalTempDeltaC
-          ? "Tendance au rafraîchissement."
-          : dTemp >= COMFORT_THRESHOLDS.seasonalTempDeltaC
-            ? "Tendance au réchauffement."
-            : "Conditions globalement stables.";
-    seasonalDetail = `Sur ${dailyMeans.length} j (${fr(recentTemp)} °C vs ${fr(earlierTemp)} °C${humNote}) : ${trend}`;
-  }
-
-  const comfortIndicators: ComfortIndicator[] = [
-    {
-      code: "nocturnal_cooling",
-      name: "Refroidissement nocturne",
-      description: "Baisse inhabituelle de la température entre minuit et le lever du soleil.",
-      status: "implemented",
-      value: coolingValue,
-      detail: coolingDetail,
-    },
-    {
-      code: "apparent_temperature",
-      name: "Sensation de fraîcheur",
-      description: "Effet combiné de la température, du vent et de l'humidité.",
-      status: "implemented",
-      value: `${fr(ownAt, 0)} °C`,
-      detail:
-        `Calcul DWI (modèle : ${fr(temp)} °C, ${Math.round(humidity)} %, ${Math.round(wind)} km/h) ; Open-Meteo : ${fr(feels, 0)} °C.` +
-        (gooyStation &&
-        gooyStation.temperatureC !== null &&
-        gooyStation.humidityPct !== null &&
-        gooyStation.windKmh !== null
-          ? ` Ressenti station GOOY : ${fr(
-              apparentTemperature(
-                gooyStation.temperatureC,
-                gooyStation.humidityPct,
-                kmhToMs(gooyStation.windKmh),
-              ),
-              0,
-            )} °C.`
-          : ""),
-    },
-    {
-      code: "anomaly",
-      name: "Anomalie météorologique",
-      description: "Écart entre les conditions actuelles et la moyenne récente.",
-      status: "implemented",
-      value: anomalyValue,
-      detail: anomalyDetail,
-    },
-    {
-      code: "sea_breeze",
-      name: "Vent de l'après-midi",
-      description: "Apparition ou renforcement des brises maritimes.",
-      status: "implemented",
-      value: seaBreezeValue,
-      detail: seaBreezeDetail,
-    },
-    {
-      code: "comfort_temperature",
-      name: "Température de confort",
-      description: "Périodes où la température ressentie devient plus fraîche ou plus chaude.",
-      status: "implemented",
-      value: comfortValue,
-      detail: comfortDetail,
-    },
-    {
-      code: "seasonal_transition",
-      name: "Transition saisonnière",
-      description: "Passage progressif vers des conditions plus fraîches et sèches.",
-      status: "implemented",
-      value: seasonalValue,
-      detail: seasonalDetail,
-    },
-  ];
+  const comfortIndicators: ComfortIndicator[] = comfort.indicators;
+  const insight = comfort.insight;
 
   const alerts: WeatherAlert[] = [];
   const todayRain = days[0].isoDate === nowParts.date ? days[0].day.rainMm : 0;
@@ -678,15 +332,7 @@ export function buildDashboardFromPayload(
       period: "Aujourd'hui",
     });
   }
-  if (detected) {
-    alerts.push({
-      id: "night-cooling",
-      level: "info",
-      title: "Nuits plus fraîches",
-      message: "Les minimales nocturnes baissent progressivement depuis plusieurs nuits.",
-      period: `${run} dernières nuits`,
-    });
-  }
+  alerts.push(...comfort.alerts);
 
   return {
     isDemo: false,
@@ -977,11 +623,22 @@ export async function getEngineDashboard(): Promise<DashboardData | null> {
     const store = getStore();
     const dakar = getLatestSnapshot("dakar");
     if (!dakar) return null;
+    const targetDate = dakar.payload.current?.time?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+    const climatology = await getDakarClimatologyNormal(targetDate).catch(() => null);
     const readings = DWI_LOCATIONS.map((loc) => getLatestSnapshot(loc.key))
       .filter((s): s is StoredSnapshot => s !== null)
       .map(snapshotToReading);
     const comparisons = buildModelMetarComparisons(stations, readings);
-    const base = buildDashboardFromPayload(dakar.payload, { stations, comparisons });
+    const sourceName =
+      store.source === "github-feed"
+        ? "Flux public DWI (Open-Meteo)"
+        : "Open-Meteo (modèle horaire)";
+    const base = buildDashboardFromPayload(dakar.payload, {
+      stations,
+      comparisons,
+      climatology,
+      sourceName,
+    });
     const metarLastObservedAt = stations.length
       ? stations.reduce(
           (max, s) => (s.observedAt > max ? s.observedAt : max),

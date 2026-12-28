@@ -27,9 +27,9 @@ Plateforme de données météorologiques et d'aide à la décision centrée sur 
 | `/cartes` | **Carte des prévisions** | Fiche héro ville + bandeau 10 jours + courbe horaire SVG (bascule *Rafales / Moyenne*), carte interactive **MapLibre GL** centrée sur Dakar (46 localités : 16 Grand Dakar, 20 Sénégal, 7 voisins, 3 Afrique), 6 boutons de couches (*Température, Météo, Vent, Précipitations, Soleil, Indice UV*), bouton radar **RainViewer** (plafond natif `maxzoom: 7` avec suréchantillonnage linéaire sur fond OSM/Esri net jusqu'au zoom 16), mode **3D/2D**, barre de dates, **Dakar vs autres villes** (8 villes + graphique comparatif + tableau d'écarts), **Qualité de l'air – Dakar** (EAQI, PM2.5, PM10, poussières, O₃/NO₂/CO, évolution horaire), observations METAR |
 | `/meteo` | **Météo actuelle** | Relevés actuels multi-zones du Grand Dakar et carte des stations |
 | `/previsions` | **Prévisions** | Prévisions détaillées et suivi de vérification prévision vs observation |
-| `/analyses` | **Analyses** | Indicateurs de confort nocturne, anomalies, brise maritime et écarts **Open-Meteo vs METAR** |
+| `/analyses` | **Analyses** | **Weather Comfort & Microclimate Intelligence** (même moteur centralisé que le tableau de bord, 6 indicateurs avec formules, sources, périodes de référence, limites et statuts explicites) et écarts **Open-Meteo vs METAR** |
 | `/alertes` | **Alertes** | Alertes actives calculées à partir des données réelles et préférences locales (`localStorage`) |
-| `/donnees` | **Données** | État de la collecte, sources actives et historique récent |
+| `/donnees` | **Données** | État de la collecte, sources actives et historique récent (sans bouton d'actualisation dédié) |
 | `/rapports` | **Rapports** | Exploration et export BI (**CSV / JSON**) |
 | `/parametres` | **Paramètres** | Informations système, source active et état en lecture seule |
 
@@ -127,6 +127,32 @@ Par défaut, l'interface `web/` fonctionne **de façon autonome** via ses routes
 
 - Indice européen **EAQI** avec jauge visuelle (0–100+), **PM2.5**, **PM10**, poussières sahariennes, détails dépliables (**O₃, NO₂, CO**), recommandations sanitaires et courbe horaire interactive (`Passé modèle` / `Prévision modèle`).
 
+### Confort & microclimat (moteur centralisé partagé)
+
+Les sections **Confort & microclimat** (Tableau de bord) et **Weather Comfort & Microclimate Intelligence** (`/analyses`) réutilisent **le même module pur** (`web/src/lib/comfort-engine.ts`), y compris lorsque `DWI_API_URL` est configuré en production sur Vercel (`web/src/lib/api.ts`).
+
+| Indicateur | Méthode / formule & domaine de validité | Limites principales |
+| --- | --- | --- |
+| **Refroidissement nocturne** | Distingue le refroidissement **intra-nuit** (écart soir `20h–23h` → min. `00h–07h` + heures en baisse) de la baisse **inter-nuits** des minimales sur nuits complètes consécutives (≥ 4 relevés) | Nuit en cours ignorée avant 07h00 UTC ; seuils provisoires locaux (3 nuits, −1,0 °C) |
+| **Sensation de fraîcheur** | Sélection stricte selon domaine : **refroidissement éolien** (`T ≤ 10 °C`, `vent > 4,8 km/h`), **indice de chaleur NOAA/Rothfusz** (`T ≥ 27 °C`, `HR ≥ 40 %`), sinon **Steadman à l'ombre** (`AT = T + 0,33·e − 0,70·v − 4,00`). Comparé à Open-Meteo et `GOOY` | Estimation à l'ombre hors rayonnement solaire direct |
+| **Anomalie météorologique** | Écart `ΔT` (°C) et score `z = ΔT / σ` face à la normale historique **OMM 1991–2020** (`web/src/lib/climatology.ts`, Open-Meteo Archive / ERA5, fenêtre `±7 j`). Affiche *« Données climatologiques insuffisantes »* si absente | Réanalyse maillée (~25 km), jamais estimée sur une simple fenêtre de 7 jours |
+| **Vent de l'après-midi** | Moyenne horaire des vitesses + **moyenne circulaire** (`atan2`) des directions matin (`06h–11h`) vs après-midi (`13h–19h`), modèle distingué des observations **METAR** (`GOOY` / `GOBD`) | Signature de brise maritime confirmée uniquement si renforcement **et** secteur océanique (`195°–350°`) |
+| **Température de confort** | Répartition horaire de la température apparente de Steadman (plage provisoire `22–28 °C`) | Estimation atmosphérique agrégée, non physiologique individuelle |
+| **Transition saisonnière** | Tendance multi-jours combinant **température**, **humidité**, **précipitations** et contexte saisonnier de Dakar (min. 6 jours complets) | Jamais déduite d'une seule observation ; tendance synoptique courte |
+
+Statuts explicites affichés : **Calcul disponible**, **Données insuffisantes**, **Calcul indisponible**, **Erreur de calcul**.
+
+### Expérience utilisateur & navigation
+
+- **Boutons d'actualisation** (`PageRefreshButton`) présents sur **Tableau de bord, Carte des prévisions, Météo actuelle, Prévisions, Analyses, Alertes** et **Rapports** (volontairement absent sur **Données**). Affichent l'état de chargement, l'heure de dernière actualisation et gèrent les erreurs API sans recharger l'application.
+- **Thème clair / sombre** (`ThemeToggle` dans la barre supérieure) avec mémorisation `localStorage` et script pré-rendu dans `layout.tsx` (aucun clignotement au chargement).
+- **Menu latéral redimensionnable & réductible** (`AppShell` + `Sidebar`) :
+  - poignée de redimensionnement (`210 px` à `420 px`) compatible **souris, tactile et clavier** (`←`/`→`, `Origine`/`Fin`, `Maj` pour grand pas) ;
+  - mode réduit (`72 px`) affichant le logo compact, les icônes et des infobulles au survol/focus ;
+  - tiroir latéral temporaire sur mobile (`≤ 820 px`) avec voile et fermeture `Échap` ;
+  - largeur et état réduit mémorisés dans `localStorage`.
+- **Comparatif graphique aligné** sur `/cartes` (`Dakar vs autres villes`) : la carte du graphique et le tableau `Dakar vs <ville>` s'étirent à la même hauteur sur ordinateur et s'empilent naturellement sur mobile.
+
 ---
 
 ## 7. Structure du projet
@@ -185,9 +211,10 @@ npm run dev
 
 L'application démarre sur `http://localhost:3000`.
 
-### 4. Vérification & compilation de production
+### 4. Tests unitaires, vérification & compilation de production
 
 ```bash
+node --experimental-strip-types --test web/src/lib/comfort-engine.test.ts  # Tests unitaires Confort & Microclimat
 npm run typecheck   # Vérification TypeScript (tsc --noEmit)
 npm run build       # Compilation Next.js de production
 npm run start       # Serveur de production sur le port 3000

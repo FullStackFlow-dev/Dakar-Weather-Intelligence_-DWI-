@@ -74,8 +74,20 @@ export default function LiveMap({ large = false, temperatureC }: { large?: boole
       }
     })();
 
+    let resizeRaf: number | null = null;
+    const ro =
+      typeof ResizeObserver !== "undefined" && container.current
+        ? new ResizeObserver(() => {
+            if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+            resizeRaf = window.requestAnimationFrame(() => map?.resize());
+          })
+        : null;
+    if (ro && container.current) ro.observe(container.current);
+
     return () => {
       cancelled = true;
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+      ro?.disconnect();
       map?.remove();
     };
   }, [large, temperatureC]);

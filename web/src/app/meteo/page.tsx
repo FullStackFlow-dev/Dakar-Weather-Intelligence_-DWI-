@@ -1,6 +1,7 @@
 import { DataUnavailable } from "@/components/DataUnavailable";
 import { LineChart } from "@/components/Charts";
 import { PageHeader } from "@/components/PageHeader";
+import { PageRefreshButton } from "@/components/PageRefreshButton";
 import { WeatherIcon } from "@/components/WeatherIcon";
 import { getDashboard } from "@/lib/api";
 
@@ -40,7 +41,12 @@ export default async function MeteoPage() {
 
   return (
     <>
-      <PageHeader title="Météo actuelle" subtitle={subtitle} isDemo={d.isDemo} />
+      <PageHeader
+        title="Météo actuelle"
+        subtitle={subtitle}
+        isDemo={d.isDemo}
+        actions={<PageRefreshButton pageLabel="Météo actuelle" />}
+      />
       <section className="grid-3">
         <article className="card">
           <div className="row">

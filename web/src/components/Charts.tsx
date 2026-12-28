@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useElementWidth } from "@/lib/useElementWidth";
 
 interface Point { label: string; value: number; detail?: string }
 interface ChartProps {
@@ -30,9 +31,14 @@ function InteractiveChart({
   sourceLabel,
 }: ChartProps & { bars: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null);
+  const [chartRef, measuredWidth] = useElementWidth<HTMLDivElement>();
   const active = hovered !== null ? hovered : (selectedIndex ?? null);
-  const width = 320, height = 150, left = 38, right = 12, top = 16, bottom = 26;
+  const width = measuredWidth > 0 ? Math.max(250, Math.round(measuredWidth)) : 420;
+  const height = Math.round(Math.max(168, Math.min(230, width * 0.38)));
+  const left = 40, right = 14, top = 16, bottom = 28;
   const plotW = width - left - right, plotH = height - top - bottom;
+  const effectiveLabelEvery =
+    width < 320 && points.length > 6 ? Math.max(labelEvery, 2) : labelEvery;
   const low = bars ? 0 : Math.min(min, ...points.map((p) => p.value));
   const high = Math.max(low + 1, max, ...points.map((p) => p.value));
   const x = (i: number) => bars ? left + (i + 0.5) * plotW / Math.max(1, points.length)
@@ -47,10 +53,12 @@ function InteractiveChart({
   };
 
   return (
-    <div className="interactive-chart">
+    <div ref={chartRef} className="interactive-chart">
       <svg
+        width={width}
+        height={height}
         viewBox={`0 0 ${width} ${height}`}
-        className="chart"
+        className="chart chart-fluid"
         role="group"
         aria-label={ariaLabel}
         onMouseLeave={() => setHovered(null)}
@@ -92,18 +100,18 @@ function InteractiveChart({
                   height={Math.max(2, top + plotH - y(p.value))}
                   rx="2"
                   fill={isCurrent ? "#60b8ff" : color}
-                  stroke={selectedIndex === i ? "#ffffff" : "none"}
-                  strokeWidth={selectedIndex === i ? 1.2 : 0}
+                  stroke={selectedIndex === i ? "var(--text)" : "none"}
+                  strokeWidth={selectedIndex === i ? 1.4 : 0}
                   opacity={isDimmed ? 0.48 : 1}
                 />
               ) : (
                 <>
-                  <circle cx={x(i)} cy={y(p.value)} r="10" fill="transparent" />
+                  <circle cx={x(i)} cy={y(p.value)} r="12" fill="transparent" />
                   {isCurrent && (
                     <circle
                       cx={x(i)}
                       cy={y(p.value)}
-                      r="7.5"
+                      r="8"
                       fill="none"
                       stroke={color}
                       strokeOpacity="0.45"
@@ -113,14 +121,14 @@ function InteractiveChart({
                   <circle
                     cx={x(i)}
                     cy={y(p.value)}
-                    r={isCurrent ? 4.8 : 3}
-                    fill={isCurrent ? "#ffffff" : color}
+                    r={isCurrent ? 5 : 3.5}
+                    fill={isCurrent ? "var(--card)" : color}
                     stroke={color}
-                    strokeWidth={isCurrent ? 2 : 0}
+                    strokeWidth={isCurrent ? 2.2 : 0}
                   />
                 </>
               )}
-              {i % labelEvery === 0 && (
+              {i % effectiveLabelEvery === 0 && (
                 <text
                   x={x(i)}
                   y={height - 8}

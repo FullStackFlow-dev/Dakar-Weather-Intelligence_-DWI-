@@ -13,6 +13,7 @@ import { AirQualitySection } from "./AirQualitySection";
 import { CityComparisonSection } from "./CityComparisonSection";
 import { GlyphIcon } from "./ForecastWeatherIcons";
 import { FORECAST_LAYERS, type ForecastLayerKey } from "./LocationMap";
+import { useElementWidth } from "@/lib/useElementWidth";
 
 const LocationMap = dynamic(() => import("./LocationMap"), { ssr: false });
 
@@ -159,7 +160,10 @@ function HourlyForecastCurve({
   onWindModeChange: (m: "gusts" | "avg") => void;
   loading: boolean;
 }) {
+  const [scrollRef, containerWidth] = useElementWidth<HTMLDivElement>();
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const startDate = city.daily[dayIndex]?.date ?? city.daily[0]?.date;
+
   const points = useMemo(() => {
     if (!hourly.length) return [];
     const startIdx = startDate ? hourly.findIndex((h) => h.date >= startDate) : 0;
@@ -172,6 +176,10 @@ function HourlyForecastCurve({
     }
     return sliced.length >= 4 ? sliced : hourly.slice(base, base + 16);
   }, [hourly, startDate]);
+
+  useEffect(() => {
+    setActiveIdx(null);
+  }, [city.key, dayIndex]);
 
   if (loading && !points.length) {
     return (
@@ -188,9 +196,18 @@ function HourlyForecastCurve({
     );
   }
 
-  const colW = 74;
-  const totalW = points.length * colW;
-  const svgH = 112;
+  // Fluid column width: stretches smoothly across the entire card width on Full HD/QHD/4K
+  // and falls back to controlled horizontal scrolling on narrow viewports so text stays crisp.
+  const minColW = 68;
+  const count = points.length;
+  const measured = containerWidth > 0 ? containerWidth : count * 88;
+  const rawTotalW = Math.max(count * minColW, Math.floor(measured));
+  const colW = rawTotalW / count;
+  const totalW = rawTotalW;
+  const isScrollable = containerWidth > 0 && containerWidth < count * minColW - 2;
+  const svgH = totalW >= 1200 ? 124 : 112;
+  const badgeR = colW >= 96 ? 16 : 15;
+
   const temps = points.flatMap((p) => (p.tempC === null ? [] : [p.tempC]));
   const minT = temps.length ? Math.min(...temps) : 18;
   const maxT = temps.length ? Math.max(...temps) : 30;
@@ -198,13 +215,23 @@ function HourlyForecastCurve({
 
   const coords = points.map((p, idx) => {
     const x = idx * colW + colW / 2;
-    const y = p.tempC !== null ? 88 - ((p.tempC - minT) / spanT) * 62 : 56;
+    const yTop = badgeR + 10;
+    const yBottom = svgH - badgeR - 10;
+    const y =
+      p.tempC !== null
+        ? yBottom - ((p.tempC - minT) / spanT) * (yBottom - yTop)
+        : svgH / 2;
     return { x, y, temp: p.tempC };
   });
 
   const linePath = coords
     .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
     .join(" ");
+
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${svgH} L ${coords[0].x.toFixed(1)} ${svgH} Z`
+      : "";
 
   // Day group spans for header row (e.g. DIMANCHE, 27.12.)
   const daySpans: { date: string; label: string; count: number }[] = [];
@@ -223,34 +250,67 @@ function HourlyForecastCurve({
     }
   }
 
+  const gridCols = { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` };
+  const dayCols = {
+    gridTemplateColumns: daySpans.map((g) => `minmax(0, ${g.count}fr)`).join(" "),
+  };
+  const selectedPoint = activeIdx !== null ? points[activeIdx] ?? null : null;
+  const selectedWind =
+    selectedPoint === null
+      ? null
+      : windMode === "gusts"
+        ? (selectedPoint.windGustsKmh ?? selectedPoint.windKmh)
+        : selectedPoint.windKmh;
+
   return (
     <section className="card fm-curve-card" aria-label={`Évolution horaire à ${city.name}`}>
-      <div className="fm-curve-scroll">
-        <div className="fm-curve-inner" style={{ width: `${totalW}px` }}>
+      <div
+        ref={scrollRef}
+        className={`fm-curve-scroll${isScrollable ? " is-scrollable" : ""}`}
+        onMouseLeave={() => setActiveIdx(null)}
+      >
+        <div
+          className="fm-curve-inner"
+          style={{ width: isScrollable ? `${totalW}px` : "100%", minWidth: `${count * minColW}px` }}
+        >
           {/* Day headers */}
-          <div className="fm-curve-row">
+          <div className="fm-curve-row fm-curve-grid-row" style={dayCols}>
             {daySpans.map((g) => (
-              <div key={g.date} className="fm-curve-day-head" style={{ width: `${g.count * colW}px` }}>
+              <div key={g.date} className="fm-curve-day-head" title={g.label}>
                 {g.label}
               </div>
             ))}
           </div>
 
           {/* Day/Night weather icons */}
-          <div className="fm-curve-row">
-            {points.map((pt) => (
-              <div key={`ic-${pt.time}`} className="fm-curve-cell" style={{ width: `${colW}px` }}>
+          <div className="fm-curve-row fm-curve-grid-row" style={gridCols}>
+            {points.map((pt, idx) => (
+              <button
+                key={`ic-${pt.time}`}
+                type="button"
+                className={`fm-curve-cell fm-curve-btn${activeIdx === idx ? " is-active" : ""}`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onFocus={() => setActiveIdx(idx)}
+                onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+                aria-label={`${pt.time.slice(11, 16)} : ${pt.conditionLabel}${pt.tempC !== null ? `, ${Math.round(pt.tempC)} °C` : ""}`}
+                aria-pressed={activeIdx === idx}
+              >
                 <GlyphIcon glyph={pt.glyph} size={26} title={pt.conditionLabel} />
-              </div>
+              </button>
             ))}
           </div>
 
           {/* Wind direction arrows & speeds (Moyenne / Rafales) */}
-          <div className="fm-curve-row">
-            {points.map((pt) => {
+          <div className="fm-curve-row fm-curve-grid-row" style={gridCols}>
+            {points.map((pt, idx) => {
               const spd = windMode === "gusts" ? (pt.windGustsKmh ?? pt.windKmh) : pt.windKmh;
               return (
-                <div key={`wd-${pt.time}`} className="fm-curve-cell fm-curve-wind" style={{ width: `${colW}px` }}>
+                <div
+                  key={`wd-${pt.time}`}
+                  className={`fm-curve-cell fm-curve-wind${activeIdx === idx ? " is-active" : ""}`}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+                >
                   {typeof pt.windDirDeg === "number" && (
                     <span
                       className="fm-curve-wind-arrow"
@@ -266,30 +326,105 @@ function HourlyForecastCurve({
             })}
           </div>
 
-          {/* Smooth temperature line SVG with badges */}
-          <svg
-            width={totalW}
-            height={svgH}
-            viewBox={`0 0 ${totalW} ${svgH}`}
-            className="fm-curve-svg"
-            role="img"
-            aria-label={`Courbe de température horaire pour ${city.name}`}
-          >
-            <path d={linePath} fill="none" stroke="#38bdf8" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
-            {coords.map((c, idx) => (
-              <g key={`pt-${points[idx].time}`}>
-                <circle cx={c.x} cy={c.y} r="15" fill="#0d1b38" stroke="#38bdf8" strokeWidth="2" />
-                <text x={c.x} y={c.y + 4} textAnchor="middle" fill="#ffffff" fontSize="11.5" fontWeight="700">
-                  {c.temp !== null ? `${Math.round(c.temp)}°` : "—"}
-                </text>
-              </g>
-            ))}
-          </svg>
+          {/* Smooth temperature line SVG matching exact container pixels (no oval distortion) */}
+          <div className="fm-curve-svg-wrap">
+            <svg
+              width={totalW}
+              height={svgH}
+              viewBox={`0 0 ${totalW} ${svgH}`}
+              className="fm-curve-svg"
+              role="img"
+              aria-label={`Courbe de température horaire pour ${city.name}`}
+            >
+              <defs>
+                <linearGradient id={`fm-temp-fill-${city.key}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
+              {activeIdx !== null && coords[activeIdx] && (
+                <rect
+                  x={activeIdx * colW}
+                  y={0}
+                  width={colW}
+                  height={svgH}
+                  rx="8"
+                  className="fm-curve-col-active"
+                />
+              )}
+
+              {areaPath && (
+                <path d={areaPath} fill={`url(#fm-temp-fill-${city.key})`} aria-hidden="true" />
+              )}
+
+              <path
+                d={linePath}
+                fill="none"
+                className="fm-curve-line"
+                strokeWidth="3"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+
+              {coords.map((c, idx) => {
+                const isActive = activeIdx === idx;
+                return (
+                  <g
+                    key={`pt-${points[idx].time}`}
+                    className="fm-curve-node-group"
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${points[idx].time.slice(11, 16)} : ${c.temp !== null ? `${Math.round(c.temp)} °C` : "indisponible"}`}
+                    onFocus={() => setActiveIdx(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setActiveIdx((cur) => (cur === idx ? null : idx));
+                      }
+                    }}
+                  >
+                    <rect
+                      x={idx * colW}
+                      y={0}
+                      width={colW}
+                      height={svgH}
+                      fill="transparent"
+                    />
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r={isActive ? badgeR + 2 : badgeR}
+                      className={`fm-curve-node${isActive ? " is-active" : ""}`}
+                      strokeWidth={isActive ? 2.5 : 2}
+                    />
+                    <text
+                      x={c.x}
+                      y={c.y + 4}
+                      textAnchor="middle"
+                      className="fm-curve-node-text"
+                      fontSize={colW >= 96 ? "12" : "11.5"}
+                      fontWeight="700"
+                    >
+                      {c.temp !== null ? `${Math.round(c.temp)}°` : "—"}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
 
           {/* Precipitation mm & probability */}
-          <div className="fm-curve-row">
-            {points.map((pt) => (
-              <div key={`pr-${pt.time}`} className="fm-curve-cell fm-curve-rain" style={{ width: `${colW}px` }}>
+          <div className="fm-curve-row fm-curve-grid-row" style={gridCols}>
+            {points.map((pt, idx) => (
+              <div
+                key={`pr-${pt.time}`}
+                className={`fm-curve-cell fm-curve-rain${activeIdx === idx ? " is-active" : ""}`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+              >
                 <span>{pt.precipMm !== null ? `${fmtNum(pt.precipMm, 1)} mm` : "—"}</span>
                 <span className="muted">{pt.precipProbPct !== null ? `${Math.round(pt.precipProbPct)} %` : "—"}</span>
               </div>
@@ -297,9 +432,14 @@ function HourlyForecastCurve({
           </div>
 
           {/* Time labels */}
-          <div className="fm-curve-row">
-            {points.map((pt) => (
-              <div key={`tm-${pt.time}`} className="fm-curve-cell fm-curve-time" style={{ width: `${colW}px` }}>
+          <div className="fm-curve-row fm-curve-grid-row" style={gridCols}>
+            {points.map((pt, idx) => (
+              <div
+                key={`tm-${pt.time}`}
+                className={`fm-curve-cell fm-curve-time${activeIdx === idx ? " is-active" : ""}`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onClick={() => setActiveIdx((cur) => (cur === idx ? null : idx))}
+              >
                 {pt.time.slice(11, 16)}
               </div>
             ))}
@@ -307,23 +447,33 @@ function HourlyForecastCurve({
         </div>
       </div>
 
-      <div className="fm-wind-toggle" role="group" aria-label="Mode d'affichage du vent">
-        <button
-          type="button"
-          className="action-button fm-toggle-btn"
-          aria-pressed={windMode === "gusts"}
-          onClick={() => onWindModeChange("gusts")}
-        >
-          Rafales
-        </button>
-        <button
-          type="button"
-          className="action-button fm-toggle-btn"
-          aria-pressed={windMode === "avg"}
-          onClick={() => onWindModeChange("avg")}
-        >
-          Moyenne
-        </button>
+      <div className="fm-curve-footer">
+        <div className="fm-wind-toggle" role="group" aria-label="Mode d'affichage du vent">
+          <button
+            type="button"
+            className="action-button fm-toggle-btn"
+            aria-pressed={windMode === "gusts"}
+            onClick={() => onWindModeChange("gusts")}
+          >
+            Rafales
+          </button>
+          <button
+            type="button"
+            className="action-button fm-toggle-btn"
+            aria-pressed={windMode === "avg"}
+            onClick={() => onWindModeChange("avg")}
+          >
+            Moyenne
+          </button>
+        </div>
+
+        <p className="fm-curve-detail muted small" aria-live="polite">
+          {selectedPoint
+            ? `${selectedPoint.date.slice(8, 10)}/${selectedPoint.date.slice(5, 7)} · ${selectedPoint.time.slice(11, 16)} · ${selectedPoint.conditionLabel} · ${selectedPoint.tempC !== null ? `${Math.round(selectedPoint.tempC)} °C` : "—"} · ${windMode === "gusts" ? "Rafales" : "Vent"} ${selectedWind !== null ? `${Math.round(selectedWind)} km/h` : "—"} · ${selectedPoint.precipMm !== null ? `${fmtNum(selectedPoint.precipMm, 1)} mm` : "—"} (${selectedPoint.precipProbPct !== null ? `${Math.round(selectedPoint.precipProbPct)} %` : "—"})`
+            : isScrollable
+              ? "Faites défiler horizontalement pour parcourir les 48 h · cliquez ou survolez une heure."
+              : "Survolez ou cliquez une colonne horaire pour afficher le détail."}
+        </p>
       </div>
     </section>
   );
