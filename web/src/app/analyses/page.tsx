@@ -6,7 +6,7 @@ import { getDailyForecast } from "@/lib/analytics";
 import { getDashboard } from "@/lib/api";
 import { getEngineLocations } from "@/lib/dwi-engine";
 import type { LocationReading } from "@/lib/locations";
-import { EXTERNAL_DWI_API_URL } from "@/lib/server-api";
+import { EXTERNAL_DWI_API_URL, isTimestampStale } from "@/lib/server-api";
 import {
   buildModelMetarComparisons,
   getMetarStations,
@@ -39,9 +39,18 @@ async function getLocations(): Promise<LocationReading[]> {
         cache: "no-store",
         signal: AbortSignal.timeout(10000),
       });
-      return response.ok ? ((await response.json()) as LocationReading[]) : [];
+      if (response.ok) {
+        const rows = (await response.json()) as LocationReading[];
+        const latestTs = rows.reduce<string | null>(
+          (max, r) => (!max || (r.collectedAt && r.collectedAt > max) ? r.collectedAt : max),
+          null,
+        );
+        if (rows.length > 0 && !isTimestampStale(latestTs)) {
+          return rows;
+        }
+      }
     } catch {
-      return [];
+      // Repli ci-dessous vers le moteur local temps réel.
     }
   }
   try {

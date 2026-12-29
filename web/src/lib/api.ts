@@ -1,11 +1,16 @@
 import { getEngineDashboard } from "./dwi-engine";
-import { EXTERNAL_DWI_API_URL } from "./server-api";
+import {
+  EXTERNAL_DWI_API_URL,
+  isTimestampStale,
+  probeExternalApiStatus,
+} from "./server-api";
 import type { DashboardData } from "./types";
 
 export async function getDashboard(): Promise<DashboardData | null> {
   if (EXTERNAL_DWI_API_URL) {
     try {
-      const [response, sharedEngine] = await Promise.all([
+      const [extStatus, response, sharedEngine] = await Promise.all([
+        probeExternalApiStatus(),
         fetch(`${EXTERNAL_DWI_API_URL}/dashboard`, {
           cache: "no-store",
           signal: AbortSignal.timeout(20000),
@@ -14,6 +19,14 @@ export async function getDashboard(): Promise<DashboardData | null> {
       ]);
       if (!response.ok) return sharedEngine;
       const data = (await response.json()) as Omit<DashboardData, "isDemo">;
+      const externalTs = data.meta?.collectedAt ?? extStatus.lastCollectedAt;
+      const externalStale = extStatus.stale || isTimestampStale(externalTs);
+
+      // Si la collecte externe est figée (> 2 h), basculer intégralement vers le moteur temps réel.
+      if (externalStale && sharedEngine) {
+        return sharedEngine;
+      }
+
       if (sharedEngine) {
         return {
           ...data,

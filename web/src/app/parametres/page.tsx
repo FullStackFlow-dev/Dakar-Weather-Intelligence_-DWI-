@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/PageHeader";
 import { LiveControls } from "@/components/LiveControls";
 import { getEngineStatus } from "@/lib/dwi-engine";
-import { EXTERNAL_DWI_API_URL } from "@/lib/server-api";
+import { EXTERNAL_DWI_API_URL, probeExternalApiStatus } from "@/lib/server-api";
 import { getMetarStations } from "@/lib/stations";
 
 export const metadata = { title: "Paramètres – DWI" };
@@ -13,32 +13,38 @@ function fmtDateUtc(iso: string | null): string {
 }
 
 export default async function ParametresPage() {
-  const [status, stations] = await Promise.all([
-    EXTERNAL_DWI_API_URL ? Promise.resolve(null) : getEngineStatus().catch(() => null),
+  const [extStatus, engineStatus, stations] = await Promise.all([
+    EXTERNAL_DWI_API_URL ? probeExternalApiStatus() : Promise.resolve(null),
+    getEngineStatus().catch(() => null),
     getMetarStations().catch(() => []),
   ]);
 
-  const sourceText = EXTERNAL_DWI_API_URL
+  const usingFallback = Boolean(EXTERNAL_DWI_API_URL && extStatus?.stale);
+  const status = engineStatus;
+
+  const sourceText = EXTERNAL_DWI_API_URL && !usingFallback
     ? "API DWI externe (PostgreSQL)"
     : status?.source === "github-feed"
       ? "Flux public DWI (Open-Meteo) + METAR"
       : status?.source === "open-meteo-fallback"
-        ? "Open-Meteo en direct (repli) + METAR"
+        ? "Open-Meteo en direct (repli actif) + METAR"
         : "Indisponible";
 
-  const storageText = EXTERNAL_DWI_API_URL
+  const storageText = EXTERNAL_DWI_API_URL && !usingFallback
     ? "PostgreSQL externe"
     : "Cache mémoire (instantanés en direct)";
 
-  const feedText = EXTERNAL_DWI_API_URL
-    ? "API distante"
-    : status?.feedStatus === "fresh"
-      ? "Frais (< 2 h)"
-      : status?.feedStatus === "stale"
-        ? "Périmé (repli Open-Meteo actif)"
-        : status?.feedStatus === "unavailable"
-          ? "Indisponible (repli Open-Meteo actif)"
-          : "—";
+  const feedText = usingFallback
+    ? `API externe périmée (${fmtDateUtc(extStatus?.lastCollectedAt ?? null)}) — repli Open-Meteo actif`
+    : EXTERNAL_DWI_API_URL
+      ? "API distante active"
+      : status?.feedStatus === "fresh"
+        ? "Frais (< 2 h)"
+        : status?.feedStatus === "stale"
+          ? `Périmé (${fmtDateUtc(status.feedCollectedAt)}) — repli Open-Meteo actif`
+          : status?.feedStatus === "unavailable"
+            ? "Indisponible (repli Open-Meteo actif)"
+            : "—";
 
   return (
     <>
@@ -55,7 +61,7 @@ export default async function ParametresPage() {
           <div><dt>Source modèle</dt><dd>{sourceText}</dd></div>
           <div><dt>État du flux DWI</dt><dd>{feedText}</dd></div>
           <div><dt>Zones collectées</dt><dd>{status ? `${status.zonesCount} / 7` : "—"}</dd></div>
-          <div><dt>Dernière collecte modèle</dt><dd>{fmtDateUtc(status?.lastCollectedAt ?? null)}</dd></div>
+          <div><dt>Dernière collecte modèle</dt><dd>{fmtDateUtc(EXTERNAL_DWI_API_URL && !usingFallback ? (extStatus?.lastCollectedAt ?? null) : (status?.lastCollectedAt ?? null))}</dd></div>
           <div><dt>Stations METAR actives</dt><dd>{stations.length ? stations.map((s) => s.icaoId).join(", ") : "Indisponible"}</dd></div>
           <div><dt>Dernière observation METAR</dt><dd>{fmtDateUtc(status?.metarLastObservedAt ?? stations[0]?.observedAt ?? null)}</dd></div>
           <div><dt>Stockage</dt><dd>{storageText}</dd></div>

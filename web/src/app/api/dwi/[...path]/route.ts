@@ -5,7 +5,11 @@ import {
   getEngineStatus,
   refreshEngine,
 } from "@/lib/dwi-engine";
-import { EXTERNAL_DWI_API_URL } from "@/lib/server-api";
+import {
+  EXTERNAL_DWI_API_URL,
+  isTimestampStale,
+  probeExternalApiStatus,
+} from "@/lib/server-api";
 
 type Context = { params: Promise<{ path: string[] }> };
 const READ = new Set(["dashboard", "locations", "history", "system/status", "health"]);
@@ -62,11 +66,73 @@ async function proxy(request: Request, context: Context, method: "GET" | "POST")
     const upstream = await fetch(`${EXTERNAL_DWI_API_URL}/${endpoint}${query}`, {
       method, cache: "no-store", signal: AbortSignal.timeout(method === "POST" ? 60000 : 25000),
     });
-    return new Response(await upstream.text(), {
+
+    if (!upstream.ok && method === "GET") {
+      return handleBuiltIn(request, endpoint, method);
+    }
+
+    const bodyText = await upstream.text();
+
+    // Si l'API externe renvoie une collecte figée (> 2 h), basculer automatiquement
+    // vers le moteur temps réel Open-Meteo + METAR pour éviter des données périmées en production.
+    if (method === "GET" && upstream.ok) {
+      if (endpoint === "system/status") {
+        try {
+          const parsed = JSON.parse(bodyText) as {
+            database?: string;
+            lastCollectedAt?: string | null;
+          };
+          if (parsed.database === "degraded" || isTimestampStale(parsed.lastCollectedAt)) {
+            const fallback = await getEngineStatus();
+            return Response.json(
+              {
+                ...fallback,
+                externalLastCollectedAt: parsed.lastCollectedAt ?? null,
+                feedStatus: "stale",
+              },
+              { headers: { "cache-control": "no-store" } },
+            );
+          }
+        } catch {
+          return handleBuiltIn(request, endpoint, method);
+        }
+      } else if (endpoint === "locations") {
+        try {
+          const rows = JSON.parse(bodyText) as { collectedAt?: string | null }[];
+          const latestTs = Array.isArray(rows)
+            ? rows.reduce<string | null>(
+                (max, r) => (!max || (r?.collectedAt && r.collectedAt > max) ? (r.collectedAt ?? max) : max),
+                null,
+              )
+            : null;
+          if (!Array.isArray(rows) || rows.length === 0 || isTimestampStale(latestTs)) {
+            return handleBuiltIn(request, endpoint, method);
+          }
+        } catch {
+          return handleBuiltIn(request, endpoint, method);
+        }
+      } else if (endpoint === "dashboard") {
+        try {
+          const extStatus = await probeExternalApiStatus();
+          const parsed = JSON.parse(bodyText) as { meta?: { collectedAt?: string | null } };
+          const ts = parsed.meta?.collectedAt ?? extStatus.lastCollectedAt;
+          if (extStatus.stale || isTimestampStale(ts)) {
+            return handleBuiltIn(request, endpoint, method);
+          }
+        } catch {
+          return handleBuiltIn(request, endpoint, method);
+        }
+      }
+    }
+
+    return new Response(bodyText, {
       status: upstream.status,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   } catch {
+    if (method === "GET") {
+      return handleBuiltIn(request, endpoint, method);
+    }
     return Response.json({ detail: "API DWI indisponible" }, { status: 503 });
   }
 }
