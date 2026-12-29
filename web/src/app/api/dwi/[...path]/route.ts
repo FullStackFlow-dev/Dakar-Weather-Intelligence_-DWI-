@@ -2,6 +2,7 @@ import {
   getEngineDashboard,
   getEngineHistory,
   getEngineLocations,
+  getEngineRecentReadings,
   getEngineStatus,
   refreshEngine,
 } from "@/lib/dwi-engine";
@@ -41,7 +42,12 @@ async function handleBuiltIn(request: Request, endpoint: string, method: "GET" |
       const limit = Number.isFinite(rawLimit) ? rawLimit : 48;
       const rows = await getEngineHistory(location, limit);
       if (rows === null) return Response.json({ detail: "Zone inconnue" }, { status: 404 });
-      return Response.json(rows, { headers: { "cache-control": "no-store" } });
+      return Response.json(rows, {
+        headers: {
+          "cache-control": "no-store",
+          "x-dwi-history-mode": "engine",
+        },
+      });
     }
     return Response.json({ detail: "Route inconnue" }, { status: 404 });
   } catch {
@@ -118,6 +124,38 @@ async function proxy(request: Request, context: Context, method: "GET" | "POST")
           const ts = parsed.meta?.collectedAt ?? extStatus.lastCollectedAt;
           if (extStatus.stale || isTimestampStale(ts)) {
             return handleBuiltIn(request, endpoint, method);
+          }
+        } catch {
+          return handleBuiltIn(request, endpoint, method);
+        }
+      } else if (endpoint === "history") {
+        try {
+          const url = new URL(request.url);
+          const location = url.searchParams.get("location") ?? "dakar";
+          const rawLimit = Number(url.searchParams.get("limit") ?? "48");
+          const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? rawLimit : 48));
+          const rows = JSON.parse(bodyText) as { collectedAt?: string }[];
+          const latestTs = Array.isArray(rows)
+            ? rows.reduce<string | null>(
+                (max, r) => (!max || (r?.collectedAt && r.collectedAt > max) ? (r.collectedAt ?? max) : max),
+                null,
+              )
+            : null;
+
+          if (!Array.isArray(rows) || rows.length === 0 || isTimestampStale(latestTs)) {
+            const fresh = (await getEngineRecentReadings(location, limit).catch(() => null)) ?? [];
+            const cutoffMs = latestTs ? Date.parse(latestTs) : -Infinity;
+            const newerOnly = fresh.filter((r) => Date.parse(r.collectedAt) > cutoffMs);
+            if (newerOnly.length > 0) {
+              const merged = [...newerOnly, ...(Array.isArray(rows) ? rows : [])].slice(0, limit);
+              return Response.json(merged, {
+                headers: {
+                  "cache-control": "no-store",
+                  "x-dwi-history-mode": "merged",
+                  ...(latestTs ? { "x-dwi-external-last": latestTs } : {}),
+                },
+              });
+            }
           }
         } catch {
           return handleBuiltIn(request, endpoint, method);

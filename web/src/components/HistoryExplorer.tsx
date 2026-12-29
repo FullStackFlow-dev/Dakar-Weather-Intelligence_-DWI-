@@ -9,14 +9,31 @@ export function HistoryExplorer() {
   const [rows, setRows] = useState<LocationReading[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [historyNote, setHistoryNote] = useState("");
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
       const response = await fetch(`/api/dwi/history?location=${location}&limit=${limit}`, { cache: "no-store" });
       if (!response.ok) throw new Error();
+      const mode = response.headers.get("x-dwi-history-mode");
+      const extLast = response.headers.get("x-dwi-external-last");
+      if (mode === "merged") {
+        const dt = extLast
+          ? new Date(extLast).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })
+          : "date inconnue";
+        setHistoryNote(
+          `Collecte PostgreSQL externe arrêtée au ${dt} UTC — les relevés récents sont complétés en direct par Open-Meteo (modèle horaire) tout en conservant l'historique archivé.`,
+        );
+      } else if (mode === "engine") {
+        setHistoryNote(
+          "Relevé actuel et points horaires récents issus directement d'Open-Meteo (UTC+0).",
+        );
+      } else {
+        setHistoryNote("");
+      }
       setRows(await response.json());
     } catch {
-      setRows([]); setError("Historique indisponible. Vérifiez la source météo.");
+      setRows([]); setHistoryNote(""); setError("Historique indisponible. Vérifiez la source météo.");
     } finally { setLoading(false); }
   }, [location, limit]);
   useEffect(() => {
@@ -42,6 +59,7 @@ export function HistoryExplorer() {
       <button className="action-button" onClick={load} disabled={loading}>Actualiser</button>
       <button className="action-button" onClick={exportCsv} disabled={!rows.length}>Exporter CSV</button>
     </div>
+    {historyNote && <p className="notice">{historyNote}</p>}
     {error && <p role="alert" className="notice">{error}</p>}
     {loading ? <p>Chargement…</p> : !rows.length ? <p>Aucune collecte enregistrée pour cette zone.</p> :
       <div className="table-scroll"><table className="table">

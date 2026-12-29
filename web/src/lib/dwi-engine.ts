@@ -709,12 +709,66 @@ export async function getEngineLocations(): Promise<LocationReading[]> {
     .map(snapshotToReading);
 }
 
+/**
+ * Renvoie le relevé en direct suivi des points horaires modèle déjà écoulés
+ * (strictement <= current.time), triés du plus récent au plus ancien.
+ * Sert à assurer la continuité de /donnees sans inventer de valeurs lorsque
+ * la collecte PostgreSQL externe est interrompue.
+ */
+export async function getEngineRecentReadings(
+  location = "dakar",
+  limit = 48,
+): Promise<LocationReading[] | null> {
+  const loc = LOCATION_BY_KEY.get(location);
+  if (!loc) return null;
+  await ensureFreshSnapshots(false);
+  const snap = getLatestSnapshot(location);
+  if (!snap) return [];
+
+  const clamped = Math.max(1, Math.min(500, limit));
+  const out: LocationReading[] = [snapshotToReading(snap)];
+  const currentMs = Date.parse(snap.collectedAt);
+
+  const times = snap.payload.hourly?.time ?? [];
+  const temps = snap.payload.hourly?.temperature_2m ?? [];
+  const hums = snap.payload.hourly?.relative_humidity_2m ?? [];
+  const winds = snap.payload.hourly?.wind_speed_10m ?? [];
+  const rains = snap.payload.hourly?.precipitation ?? [];
+
+  const currentHourKey = snap.payload.current?.time?.slice(0, 13) ?? new Date().toISOString().slice(0, 13);
+
+  for (let i = times.length - 1; i >= 0 && out.length < clamped; i--) {
+    const t = times[i];
+    if (!t || typeof t !== "string") continue;
+    // Exclure les heures futures et l'heure courante déjà représentée par snapshotToReading.
+    if (t.slice(0, 13) >= currentHourKey) continue;
+    // Africa/Dakar est en UTC+0 toute l'année.
+    const iso = `${t.slice(0, 16)}:00.000Z`;
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms) || ms >= currentMs) continue;
+    out.push({
+      key: loc.key,
+      name: loc.name,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      collectedAt: iso,
+      temperatureC: typeof temps[i] === "number" ? Math.round(temps[i]! * 10) / 10 : null,
+      humidityPct: typeof hums[i] === "number" ? Math.round(hums[i]!) : null,
+      windKmh: typeof winds[i] === "number" ? Math.round(winds[i]! * 10) / 10 : null,
+      precipitationMm: typeof rains[i] === "number" ? Math.round(rains[i]! * 10) / 10 : null,
+    });
+  }
+  return out;
+}
+
 export async function getEngineHistory(location = "dakar", limit = 48): Promise<LocationReading[] | null> {
   if (!LOCATION_BY_KEY.has(location)) return null;
   await ensureFreshSnapshots(false);
   const clamped = Math.max(1, Math.min(500, limit));
   const list = getStore().history.get(location) ?? [];
-  return list.slice(0, clamped).map(snapshotToReading);
+  const stored = list.slice(0, clamped).map(snapshotToReading);
+  if (stored.length >= 2) return stored;
+  return getEngineRecentReadings(location, clamped);
 }
 
 export async function getEngineStatus(): Promise<{
